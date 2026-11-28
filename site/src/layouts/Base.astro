@@ -27,7 +27,7 @@ interface Props {
   forceTheme?: 'dark'
 }
 
-const { title, description = SITE.tagline, bare = false, forceTheme } = Astro.props
+const { title, description = SITE.description, bare = false, forceTheme } = Astro.props
 
 const pageTitle = title && !bare ? `${title} · ${SITE.name}` : (title ?? `${SITE.name} · ${SITE.tagline}`)
 const canonical = new URL(Astro.url.pathname, Astro.site ?? `https://${SITE.domain}`)
@@ -46,11 +46,18 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? `https://${SITE.doma
     <link rel="apple-touch-icon" href="/brand/telium-app-icon-light-1024.png" />
 
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE.name} />
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical.href} />
     <meta property="og:image" content={new URL('/og.png', canonical).href} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Telium: choose your server, keep your people. A screenshot of the Telium chat client." />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={pageTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={new URL('/og.png', canonical).href} />
 
     <!-- Both themes declared so the browser paints its own chrome correctly
          before our stylesheet has an opinion. -->
