@@ -12,6 +12,11 @@ export const SITE = {
   /* Used for the <title> suffix and social metadata. It describes the user
      choice the site should make clear before it explains the architecture. */
   tagline: 'Choose your server. Keep your people.',
+  /* The default meta description. Deliberately not the tagline: link previews
+     show title and description together, and repeating one sentence twice looks
+     like a mistake. */
+  description:
+    'Open-source community chat with voice, video and encrypted DMs, on a server you choose. Join communities across servers, and take your account with you if you move.',
 } as const
 
 export const URLS = {
