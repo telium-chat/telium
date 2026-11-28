@@ -18,6 +18,8 @@ const root = resolve(process.argv[2] ?? 'dist-portal');
 const port = Number(process.env.PORT ?? 8787);
 
 const APP_SHELL = '/app/index.html';
+// Invites and profiles carry their own link-preview tags (build-portal.mjs).
+const SHELL_FOR = { '/invite': '/app-invite/index.html', '/u': '/app-profile/index.html' };
 const APP_ROUTES = ['/channels', '/invite', '/u', '/login', '/receive-move'];
 
 // Mirrors the static _headers policy, which mirrors server/src/security_headers.rs.
@@ -108,7 +110,7 @@ const server = createServer(async (req, res) => {
   if (pathname.includes('\0')) return send(400, 'Bad request');
 
   const file = isAppRoute(pathname)
-    ? join(root, APP_SHELL)
+    ? join(root, SHELL_FOR['/' + pathname.split('/')[1]] ?? APP_SHELL)
     : await firstFile(pathname);
   if (!file) {
     const notFound = await firstFile('/404.html');

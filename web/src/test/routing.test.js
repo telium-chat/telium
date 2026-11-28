@@ -25,7 +25,9 @@ describe('route paths', () => {
 
   it('keeps a federated identity intact in a profile URL', () => {
     const route = { ...BLANK, view: 'profile-link', userId: '@alice:home.example' };
-    expect(pathFor(route)).toBe('/u/@alice:home.example');
+    expect(pathFor(route)).toBe('/u/alice@home.example');
+    expect(routeFrom('/u/alice@home.example')).toEqual(route);
+    // Links copied before the short form existed still open.
     expect(routeFrom('/u/@alice:home.example')).toEqual(route);
   });
 
@@ -113,5 +115,15 @@ describe('history binding', () => {
     window.dispatchEvent(new PopStateEvent('popstate'));
     expect(store.route).toMatchObject({ view: 'dms', conversationId: 'V3' });
     expect(window.location.pathname).toBe('/channels/@me/V3');
+  });
+
+  it('rewrites history in place when pushing is off, so Android Back leaves the app', () => {
+    window.history.replaceState(null, '', '/');
+    const before = window.history.length;
+    stop = bindRouting(store, window, { push: false });
+    store.navigate({ view: 'chat', guildId: 'G4', channelId: 'C4' });
+    store.navigate({ view: 'chat', guildId: 'G4', channelId: 'C5' });
+    expect(window.location.pathname).toBe('/channels/G4/C5');
+    expect(window.history.length).toBe(before);
   });
 });

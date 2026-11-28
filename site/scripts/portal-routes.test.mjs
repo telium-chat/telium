@@ -10,7 +10,8 @@ const routes = lines(read('../public/_redirects')).map((line) => {
   assert.equal(fields.length, 3, 'bad redirect rule: ' + line);
   const [source, destination, status] = fields;
   assert.ok(source.startsWith('/'), source);
-  assert.equal(destination, '/app/', line);
+  const expected = /^\/invite/.test(source) ? '/app-invite/' : /^\/u/.test(source) ? '/app-profile/' : '/app/';
+  assert.equal(destination, expected, line);
   assert.equal(status, '200', line);
   return source;
 });
@@ -82,4 +83,17 @@ test('the built static portal includes the SPA shell and deploy routing rules', 
   const worker = readFileSync(new URL('sw.js', out), 'utf8');
   assert.match(worker, /"\/app\/"/);
   assert.doesNotMatch(worker, /"\/index\.html"/);
+});
+
+test('the main site, invites and profiles each carry their own link preview', () => {
+  const out = new URL('../dist-portal/', import.meta.url);
+  const image = (path) => readFileSync(new URL(path, out), 'utf8').match(/property="og:image" content="([^"]+)"/)?.[1];
+  const title = (path) => readFileSync(new URL(path, out), 'utf8').match(/property="og:title" content="([^"]+)"/)?.[1];
+  const images = ['index.html', 'app-invite/index.html', 'app-profile/index.html'].map(image);
+  assert.equal(new Set(images).size, 3, 'distinct preview images: ' + images);
+  const titles = ['index.html', 'app-invite/index.html', 'app-profile/index.html'].map(title);
+  assert.equal(new Set(titles).size, 3, 'distinct preview titles: ' + titles);
+  for (const path of ['app-invite/index.html', 'app-profile/index.html']) {
+    assert.match(readFileSync(new URL(path, out), 'utf8'), /<meta name="telium-portal" content="1">/);
+  }
 });

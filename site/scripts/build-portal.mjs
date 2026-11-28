@@ -94,6 +94,47 @@ writeFileSync(join(out, 'app.html'), marked);
 mkdirSync(join(out, 'app'), { recursive: true });
 writeFileSync(join(out, 'app', 'index.html'), marked);
 
+// Link-preview crawlers don't run JavaScript, so each kind of shared link needs its own
+// static page head. Same app, same bundle; only the preview tags differ. Directory
+// indexes for the same reason as /app/ above.
+const PREVIEWS = {
+  'app-invite': {
+    image: 'og-invite.png',
+    title: 'You\u2019ve been invited to join a server on Telium',
+    description: 'Open the invite to join. Telium is chat on an open, federated network.',
+    alt: 'An invitation to join a server on Telium.',
+  },
+  'app-profile': {
+    image: 'og-profile.png',
+    title: 'View this profile on Telium',
+    description: 'Open this profile to say hi, add a friend or send a message.',
+    alt: 'A Telium profile, shared by link.',
+  },
+};
+const esc = (v) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+function retag(html, { image, title, description, alt }) {
+  const url = `https://telium.chat/${image}`;
+  let n = 0;
+  const set = (re, to) => { html = html.replace(re, () => { n += 1; return to; }); };
+  set(/<meta property="og:title"[^>]*>/, `<meta property="og:title" content="${esc(title)}" />`);
+  set(/<meta property="og:description"[^>]*>/, `<meta property="og:description" content="${esc(description)}" />`);
+  set(/<meta property="og:image"[^>]*>/, `<meta property="og:image" content="${url}" />`);
+  set(/<meta property="og:image:alt"[^>]*>/, `<meta property="og:image:alt" content="${esc(alt)}" />`);
+  set(/<meta name="twitter:title"[^>]*>/, `<meta name="twitter:title" content="${esc(title)}" />`);
+  set(/<meta name="twitter:description"[^>]*>/, `<meta name="twitter:description" content="${esc(description)}" />`);
+  set(/<meta name="twitter:image"[^>]*>/, `<meta name="twitter:image" content="${url}" />`);
+  set(/<meta name="description"[^>]*>/, `<meta name="description" content="${esc(description)}" />`);
+  if (n !== 8) {
+    console.error('build-portal: the client index.html preview tags changed shape; update PREVIEWS.');
+    process.exit(1);
+  }
+  return html;
+}
+for (const [dir, preview] of Object.entries(PREVIEWS)) {
+  mkdirSync(join(out, dir), { recursive: true });
+  writeFileSync(join(out, dir, 'index.html'), retag(marked, preview));
+}
+
 overlay(webDist, out);
 
 // A missing static rule file would silently break deep links or browser
