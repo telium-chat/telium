@@ -25,7 +25,9 @@ describe('route paths', () => {
 
   it('keeps a federated identity intact in a profile URL', () => {
     const route = { ...BLANK, view: 'profile-link', userId: '@alice:home.example' };
-    expect(pathFor(route)).toBe('/u/@alice:home.example');
+    expect(pathFor(route)).toBe('/u/alice@home.example');
+    expect(routeFrom('/u/alice@home.example')).toEqual(route);
+    // Links copied before the short form existed still open.
     expect(routeFrom('/u/@alice:home.example')).toEqual(route);
   });
 

@@ -97,9 +97,9 @@ afterEach(() => {
 
 describe('the public profile page', () => {
   it('encodes the federated id and keeps the current web origin', () => {
-    expect(publicProfilePath('@alice:home.example')).toBe('/u/@alice:home.example');
+    expect(publicProfilePath('@alice:home.example')).toBe('/u/alice@home.example');
     expect(publicProfileLink('@alice:home.example'))
-      .toBe(`${window.location.origin}/u/@alice:home.example`);
+      .toBe(`${window.location.origin}/u/alice@home.example`);
   });
 
   it('draws nothing where a withheld field would have gone', async () => {

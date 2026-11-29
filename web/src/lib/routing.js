@@ -10,6 +10,19 @@ export const BLANK = { view: 'chat', guildId: null, channelId: null, conversatio
 /// Where the app opens and where an unrecognised path falls back to. `/` isn't kept as an address; the bar is rewritten to match. DMs with none open is the friends list.
 export const HOME = { ...BLANK, view: 'dms' };
 
+/// Profile links read `bob@example.com`; the internal id stays `@bob:example.com`.
+export function profileSlug(userId) {
+  const m = /^@([^:@/]+):(.+)$/.exec(userId || '');
+  return m ? `${m[1]}@${m[2]}` : userId;
+}
+
+/// Accepts the short form and the older `@bob:example.com` form.
+export function profileIdFromSlug(slug) {
+  if (/^@[^:]+:.+$/.test(slug)) return slug;
+  const m = /^([^:@/]+)@(.+)$/.exec(slug || '');
+  return m ? `@${m[1]}:${m[2]}` : null;
+}
+
 export function pathFor(route = {}) {
   const seg = (s) => encodeURIComponent(s);
   // Keep the Matrix user-id separators readable while encoding the rest.
@@ -20,7 +33,7 @@ export function pathFor(route = {}) {
     // server reads as itself the way a user id does.
     return route.inviteServer ? `/invite/${code}@${profileId(route.inviteServer)}` : `/invite/${code}`;
   }
-  if (route.view === 'profile-link' && route.userId) return `/u/${profileId(route.userId)}`;
+  if (route.view === 'profile-link' && route.userId) return `/u/${profileId(profileSlug(route.userId))}`;
   if (route.view === 'dms') {
     return route.conversationId ? `/channels/${DM}/${seg(route.conversationId)}` : `/channels/${DM}`;
   }
@@ -49,8 +62,9 @@ export function routeFrom(pathname) {
     }
     return { ...BLANK, view: 'invite', inviteCode: parts[1], inviteServer: null };
   }
-  if (parts[0] === 'u' && parts.length === 2 && /^@[^:]+:.+$/.test(parts[1])) {
-    return { ...BLANK, view: 'profile-link', userId: parts[1] };
+  if (parts[0] === 'u' && parts.length === 2) {
+    const userId = profileIdFromSlug(parts[1]);
+    if (userId) return { ...BLANK, view: 'profile-link', userId };
   }
   if (parts[0] !== 'channels' || parts.length > 3) return null;
   if (parts[1] === DM) {

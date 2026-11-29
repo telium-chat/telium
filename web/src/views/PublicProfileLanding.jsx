@@ -4,6 +4,7 @@ import { Api, discover } from '../lib/api.js';
 import { copyToClipboard } from '../lib/clipboard.js';
 import { mediaUrl } from '../lib/media.js';
 import { isNativeShell } from '../lib/platform.js';
+import { profileSlug } from '../lib/routing.js';
 import { AnimatedImage } from '../components/AnimatedImage.jsx';
 import { RichActivityCard } from '../components/RichActivityCard.jsx';
 import { activityLine, colourOf, displayId, domainOf, shortName, themeOf, tint } from '../lib/util.js';
@@ -63,7 +64,7 @@ async function loadPublicProfile(initialUserId) {
 }
 
 export function publicProfilePath(userId) {
-  return `/u/${encodeURIComponent(userId).replace(/%40/gi, '@').replace(/%3A/gi, ':')}`;
+  return `/u/${encodeURIComponent(profileSlug(userId)).replace(/%40/gi, '@').replace(/%3A/gi, ':')}`;
 }
 
 export function publicProfileLink(userId) {

@@ -1,14 +1,16 @@
 # Client entry points internally proxy to the canonical /app/ directory index.
 # Never proxy to /app.html: Cloudflare auto-redirects HTML files to extensionless
 # /app, which loses the incoming /receive-move path and its handoff fragment.
+# Invites and profiles get their own copy of the shell so link previews differ
+# (see build-portal.mjs); the app itself is identical.
 # The migration handoff secret stays in the browser URL fragment.
 /channels /app/ 200
-/invite /app/ 200
-/u /app/ 200
+/invite /app-invite/ 200
+/u /app-profile/ 200
 /login /app/ 200
 /receive-move /app/ 200
 /channels/* /app/ 200
-/invite/* /app/ 200
-/u/* /app/ 200
+/invite/* /app-invite/ 200
+/u/* /app-profile/ 200
 /login/* /app/ 200
 /receive-move/* /app/ 200
