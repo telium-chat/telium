@@ -277,13 +277,26 @@ pub async fn fetch_remote(
 
     if let Some((mime, expires_at)) = cached {
         if expires_at > now_ms() {
-            if let Ok(bytes) = tokio::fs::read(&path).await {
-                sqlx::query("UPDATE media_cache SET hits = hits + 1 WHERE origin = ? AND hash = ?")
+            // Stream the cached object rather than reading it all into RAM:
+            // a hit should cost one open file and a sequence of small reads.
+            if let Ok(file) = tokio::fs::File::open(&path).await {
+                if let Ok(metadata) = file.metadata().await {
+                    sqlx::query(
+                        "UPDATE media_cache SET hits = hits + 1 WHERE origin = ? AND hash = ?",
+                    )
                     .bind(&origin)
                     .bind(&hash)
                     .execute(&state.pool)
                     .await?;
-                return Ok(serve(bytes, &mime));
+                    let stream = tokio_util::io::ReaderStream::with_capacity(file, 64 * 1024);
+                    let body = axum::body::Body::from_stream(stream);
+                    let mut headers = cache_headers(&mime);
+                    headers.insert(
+                        header::CONTENT_LENGTH,
+                        metadata.len().to_string().parse().unwrap(),
+                    );
+                    return Ok((StatusCode::OK, headers, body).into_response());
+                }
             }
         }
     }
@@ -383,7 +396,9 @@ async fn origin_has_room(state: &AppState, origin: &str, incoming: i64) -> ApiRe
     Ok(held + incoming <= share)
 }
 
-fn serve(bytes: Vec<u8>, mime: &str) -> Response {
+/// The headers shared by every cached-object response, whether its bytes are
+/// carried in memory or streamed from the cache file.
+fn cache_headers(mime: &str) -> HeaderMap {
     let mime = crate::routes::media::sanitize_mime("attachment", mime);
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -404,7 +419,11 @@ fn serve(bytes: Vec<u8>, mime: &str) -> Response {
         header::CONTENT_SECURITY_POLICY,
         header::HeaderValue::from_static("default-src 'none'; sandbox"),
     );
-    (StatusCode::OK, headers, bytes).into_response()
+    headers
+}
+
+fn serve(bytes: Vec<u8>, mime: &str) -> Response {
+    (StatusCode::OK, cache_headers(mime), bytes).into_response()
 }
 
 #[derive(Deserialize)]

@@ -74,6 +74,17 @@ impl HashLists {
         Ok(Self { lists })
     }
 
+    /// Whether any configured list needs a SHA-256 digest. Lets the streaming
+    /// upload path skip an expensive hash nobody will compare against.
+    pub fn needs_sha256(&self) -> bool {
+        self.lists.iter().any(|l| l.algorithm == Algorithm::Sha256)
+    }
+
+    /// Whether any configured list needs a SHA-1 digest.
+    pub fn needs_sha1(&self) -> bool {
+        self.lists.iter().any(|l| l.algorithm == Algorithm::Sha1)
+    }
+
     pub fn matches(&self, bytes: &[u8]) -> Option<&str> {
         let digests = UploadDigests::of(bytes);
         self.matches_digests(&digests)
@@ -81,16 +92,19 @@ impl HashLists {
 
     pub fn matches_digests(&self, digests: &UploadDigests) -> Option<&str> {
         for algorithm in [Algorithm::Blake3, Algorithm::Sha256, Algorithm::Sha1] {
+            let digest = match algorithm {
+                Algorithm::Blake3 => Some(&digests.blake3),
+                Algorithm::Sha256 => digests.sha256.as_ref(),
+                Algorithm::Sha1 => digests.sha1.as_ref(),
+            };
+            // A digest that was not computed (no list asked for it) cannot
+            // produce a hit, but must not stop the other algorithms either.
+            let Some(digest) = digest else { continue; };
             let mut of_this_algorithm =
                 self.lists.iter().filter(|l| l.algorithm == algorithm).peekable();
             if of_this_algorithm.peek().is_none() {
                 continue;
             }
-            let digest = match algorithm {
-                Algorithm::Blake3 => &digests.blake3,
-                Algorithm::Sha256 => &digests.sha256,
-                Algorithm::Sha1 => &digests.sha1,
-            };
             if let Some(hit) = of_this_algorithm.find(|l| l.digests.contains(digest)) {
                 return Some(&hit.name);
             }
@@ -124,21 +138,33 @@ fn load_file(source: &HashListSource) -> anyhow::Result<HashList> {
     Ok(HashList { name: source.name.clone(), algorithm, digests })
 }
 
-/// The three digests every upload is screened against, computed once over the
-/// bytes. A streamed upload computes them while the body arrives, so nothing
-/// has to hold the whole object in memory to screen it.
+/// The digests an upload is screened against, computed once over the bytes.
+/// BLAKE3 is always present — it is also the object's storage key. SHA-256 and
+/// SHA-1 are optional because a streamed upload computes them while the body
+/// arrives, and only when a configured list will actually compare against them.
 pub struct UploadDigests {
     pub blake3: String,
-    pub sha256: String,
-    pub sha1: String,
+    pub sha256: Option<String>,
+    pub sha1: Option<String>,
 }
 
 impl UploadDigests {
+    /// Computes every digest. Kept for callers that hold the whole object and
+    /// do not know which lists are configured.
     pub fn of(bytes: &[u8]) -> Self {
         Self {
-            blake3: blake3::hash(bytes).to_hex().to_string(),
-            sha256: hex::encode(sha2::Sha256::digest(bytes)),
-            sha1: hex::encode(sha1::Sha1::digest(bytes)),
+            blake3: Algorithm::Blake3.digest(bytes),
+            sha256: Some(Algorithm::Sha256.digest(bytes)),
+            sha1: Some(Algorithm::Sha1.digest(bytes)),
+        }
+    }
+
+    /// Computes only the digests the configured lists can use.
+    pub fn of_for(bytes: &[u8], lists: &HashLists) -> Self {
+        Self {
+            blake3: Algorithm::Blake3.digest(bytes),
+            sha256: lists.needs_sha256().then(|| Algorithm::Sha256.digest(bytes)),
+            sha1: lists.needs_sha1().then(|| Algorithm::Sha1.digest(bytes)),
         }
     }
 }
@@ -149,7 +175,7 @@ pub async fn screen_upload(
     hash: &str,
     bytes: &[u8],
 ) -> ApiResult<()> {
-    let digests = UploadDigests::of(bytes);
+    let digests = UploadDigests::of_for(bytes, &state.hash_lists);
     screen_upload_digests(state, uploader, &digests, hash, bytes.len()).await
 }
 
@@ -193,4 +219,73 @@ pub async fn screen_upload_digests(
          stored. If you believe that is wrong, contact this server's operator."
             .into(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lists_for(algorithm: Algorithm, digest: String) -> HashLists {
+        HashLists {
+            lists: vec![HashList {
+                name: format!("list-{algorithm:?}"),
+                algorithm,
+                digests: std::iter::once(digest).collect(),
+            }],
+        }
+    }
+
+    #[test]
+    fn every_algorithm_matches_and_rejects_the_same_upload() {
+        let bytes = b"the quick brown fox jumps over the lazy dog";
+        for algorithm in [Algorithm::Blake3, Algorithm::Sha256, Algorithm::Sha1] {
+            let expected = format!("list-{algorithm:?}");
+
+            let matching = lists_for(algorithm, algorithm.digest(bytes));
+            let digests = UploadDigests::of_for(bytes, &matching);
+            assert_eq!(
+                matching.matches_digests(&digests),
+                Some(expected.as_str()),
+                "{algorithm:?} list did not refuse an upload of its own hash"
+            );
+
+            let clean = lists_for(algorithm, algorithm.digest(b"an unrelated payload"));
+            let digests = UploadDigests::of_for(bytes, &clean);
+            assert_eq!(
+                clean.matches_digests(&digests),
+                None,
+                "{algorithm:?} list refused an upload it has no hash for"
+            );
+        }
+    }
+
+    #[test]
+    fn sha_digests_are_skipped_when_no_list_needs_them() {
+        let bytes = b"only a blake3 list is configured";
+        let lists = lists_for(Algorithm::Blake3, Algorithm::Blake3.digest(bytes));
+        assert!(!lists.needs_sha256());
+        assert!(!lists.needs_sha1());
+
+        let digests = UploadDigests::of_for(bytes, &lists);
+        assert!(digests.sha256.is_none());
+        assert!(digests.sha1.is_none());
+        assert_eq!(lists.matches_digests(&digests), Some("list-Blake3"));
+    }
+
+    #[test]
+    fn sha_digests_are_computed_when_a_list_needs_them() {
+        let bytes = b"sha lists are configured";
+        for (algorithm, needs) in [
+            (Algorithm::Sha256, 0),
+            (Algorithm::Sha1, 1),
+        ] {
+            let lists = lists_for(algorithm, "00".repeat(if needs == 0 { 32 } else { 20 }));
+            assert_eq!(lists.needs_sha256(), needs == 0);
+            assert_eq!(lists.needs_sha1(), needs == 1);
+
+            let digests = UploadDigests::of_for(bytes, &lists);
+            assert_eq!(digests.sha256.is_some(), needs == 0);
+            assert_eq!(digests.sha1.is_some(), needs == 1);
+        }
+    }
 }
