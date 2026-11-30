@@ -13,9 +13,14 @@ use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha1::Digest as _;
-use sha2::Digest as _;
 
 const PUBLIC_PURPOSES: &[&str] = &["expression"];
+
+/// `statvfs` is comparatively expensive, so a streamed upload checks disk
+/// reserve once at the start and then once per window of bytes received. Each
+/// check demands room for a whole window, so the reserve cannot be eaten into
+/// between checks while avoiding a syscall for every chunk.
+const FREE_SPACE_CHECK_INTERVAL: u64 = 1024 * 1024;
 
 pub fn media_path(state: &AppState, hash: &str) -> std::path::PathBuf {
     state.cfg.media_dir.join(&hash[0..2]).join(hash)
@@ -161,7 +166,7 @@ pub async fn upload(
     // object. The account's upload lock is held from that check through the
     // row insert, so parallel uploads cannot all read a stale total.
     let (destination, local_dest, dest_cap) = destination_limit(&state, &headers).await?;
-    let mut staged = stage_body(&state, &purpose, &headers, body, dest_cap).await?;
+    let staged = stage_body(&state, &purpose, &headers, body, dest_cap).await?;
     let quota_slot = {
         let mut map = state.upload_locks.lock().await;
         map.entry(auth.user_id.clone()).or_default().clone()
@@ -226,7 +231,7 @@ enum StagedBytes {
 async fn stage_body(
     state: &AppState,
     purpose: &str,
-    headers: &HeaderMap,
+    _headers: &HeaderMap,
     body: Body,
     dest_cap: Option<i64>,
 ) -> ApiResult<StagedUpload> {
@@ -257,21 +262,30 @@ async fn stage_body(
         .await
         .map_err(|e| ApiError::Internal(e.into()))?;
     // An upload may not consume the operator's reserved free space even before
-    // its content hash (and thus its whole-server quota impact) is known.
-    enforce_free_space(&tmp_dir, state.cfg.media_policy.min_free_bytes, 0)?;
+    // its content hash (and thus its whole-server quota impact) is known. Each
+    // check reserves a whole window so the reserve holds between checks.
+    enforce_free_space(
+        &tmp_dir,
+        state.cfg.media_policy.min_free_bytes,
+        FREE_SPACE_CHECK_INTERVAL,
+    )?;
     let temp = TempFile(tmp_dir.join(format!(
         "upload-{}-{}",
         std::process::id(),
         random_token(12)
     )));
 
+    // BLAKE3 keys the object and is always needed. The SHA hashers cost real
+    // CPU per byte, so only build them when a list will compare against them.
     let mut hasher_blake3 = blake3::Hasher::new();
-    let mut hasher_sha256 = sha2::Sha256::new();
-    let mut hasher_sha1 = sha1::Sha1::new();
-    let mut file = tokio::fs::File::create(&temp.0)
+    let mut hasher_sha256 = state.hash_lists.needs_sha256().then(|| sha2::Sha256::new());
+    let mut hasher_sha1 = state.hash_lists.needs_sha1().then(|| sha1::Sha1::new());
+    let file = tokio::fs::File::create(&temp.0)
         .await
         .map_err(|e| ApiError::Internal(e.into()))?;
+    let mut writer = tokio::io::BufWriter::with_capacity(256 * 1024, file);
     let mut size: usize = 0;
+    let mut checked_at: usize = 0;
     let mut stream = body.into_data_stream();
     use tokio::io::AsyncWriteExt;
     while let Some(chunk) = stream.next().await {
@@ -295,15 +309,31 @@ async fn stage_body(
         if size > cap {
             return Err(ApiError::TooLarge(over));
         }
-        enforce_free_space(&tmp_dir, state.cfg.media_policy.min_free_bytes, chunk.len() as u64)?;
+        if size - checked_at >= FREE_SPACE_CHECK_INTERVAL as usize {
+            enforce_free_space(
+                &tmp_dir,
+                state.cfg.media_policy.min_free_bytes,
+                FREE_SPACE_CHECK_INTERVAL.max(chunk.len() as u64),
+            )?;
+            checked_at = size;
+        }
         hasher_blake3.update(&chunk);
-        hasher_sha256.update(&chunk);
-        hasher_sha1.update(&chunk);
-        file.write_all(&chunk)
+        if let Some(hasher) = hasher_sha256.as_mut() {
+            hasher.update(&chunk);
+        }
+        if let Some(hasher) = hasher_sha1.as_mut() {
+            hasher.update(&chunk);
+        }
+        writer
+            .write_all(&chunk)
             .await
             .map_err(|e| ApiError::Internal(e.into()))?;
     }
-    file.flush()
+    writer.flush().await.map_err(|e| ApiError::Internal(e.into()))?;
+    // The rename in `put_from_file` is atomic but only durable once these
+    // bytes have been flushed all the way to disk.
+    let file = writer.into_inner();
+    file.sync_all()
         .await
         .map_err(|e| ApiError::Internal(e.into()))?;
 
@@ -313,8 +343,8 @@ async fn stage_body(
 
     let digests = crate::scan::UploadDigests {
         blake3: hasher_blake3.finalize().to_hex().to_string(),
-        sha256: hex::encode(hasher_sha256.finalize()),
-        sha1: hex::encode(hasher_sha1.finalize()),
+        sha256: hasher_sha256.map(|h| hex::encode(h.finalize())),
+        sha1: hasher_sha1.map(|h| hex::encode(h.finalize())),
     };
     let hash = digests.blake3.clone();
     Ok(StagedUpload { hash, digests, size, temp })
@@ -361,7 +391,7 @@ pub async fn store_bytes(
             crate::routes::guild::MAX_EXPRESSION_BYTES
         )));
     }
-    let digests = crate::scan::UploadDigests::of(&body);
+    let digests = crate::scan::UploadDigests::of_for(&body, &state.hash_lists);
     let hash = digests.blake3.clone();
     crate::scan::screen_upload_digests(state, user_id, &digests, &hash, body.len()).await?;
     store_payload(
@@ -1606,28 +1636,29 @@ pub async fn fetch(
     };
 
     let key = media_key(&state, &hash);
-    let (status, bytes, content_range) = if let Some((start, end)) = range {
-        let bytes = state
+    let (status, body, content_range) = if let Some((start, end)) = range {
+        let body = state
             .media_store
-            .get_range(&key, start, end)
+            .get_range_stream(&key, start, end)
             .await
             .map_err(|_| ApiError::NotFound("media object is missing from storage".into()))?;
-        (StatusCode::PARTIAL_CONTENT, bytes, Some(format!("bytes {start}-{end}/{size}")))
+        (StatusCode::PARTIAL_CONTENT, body, Some(format!("bytes {start}-{end}/{size}")))
     } else {
-        let bytes = state
+        let body = state
             .media_store
-            .get(&key)
+            .get_stream(&key, size)
             .await
             .map_err(|_| ApiError::NotFound("media object is missing from storage".into()))?;
-        (StatusCode::OK, bytes, None)
+        (StatusCode::OK, body, None)
     };
 
+    let content_len = if let Some((start, end)) = range { end - start + 1 } else { size };
     let mut headers = HeaderMap::new();
     headers.insert(header::CONTENT_TYPE, mime.parse().unwrap_or(header::HeaderValue::from_static("application/octet-stream")));
     headers.insert(header::ACCEPT_RANGES, header::HeaderValue::from_static("bytes"));
     headers.insert(
         header::CONTENT_LENGTH,
-        bytes.len().to_string().parse().unwrap(),
+        content_len.to_string().parse().unwrap(),
     );
     if let Some(content_range) = content_range {
         headers.insert(header::CONTENT_RANGE, content_range.parse().unwrap());
@@ -1644,7 +1675,7 @@ pub async fn fetch(
     if let Ok(v) = format!("inline; filename=\"{}\"", filename.replace('"', "")).parse() {
         headers.insert(header::CONTENT_DISPOSITION, v);
     }
-    Ok((status, headers, bytes).into_response())
+    Ok((status, headers, body).into_response())
 }
 
 pub async fn meta(

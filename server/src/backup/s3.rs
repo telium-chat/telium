@@ -354,6 +354,37 @@ impl S3Client {
             .map_err(|source| S3Error::Transport { op: "GetObject", key: key.into(), source })
     }
 
+    pub async fn get_stream(&self, key: &str) -> Result<axum::body::Body, S3Error> {
+        let resp = self
+            .request(
+                "GetObject",
+                reqwest::Method::GET,
+                Some(key),
+                &[],
+                Body::Empty,
+                EMPTY_SHA256,
+                self.timeout + Duration::from_secs(300),
+            )
+            .await?;
+        Ok(axum::body::Body::from_stream(resp.bytes_stream()))
+    }
+
+    pub async fn get_stream_range(&self, key: &str, start: u64, end: u64) -> Result<axum::body::Body, S3Error> {
+        let resp = self
+            .request_unsigned_extra(
+                "GetObject",
+                reqwest::Method::GET,
+                Some(key),
+                &[],
+                Body::Empty,
+                EMPTY_SHA256,
+                self.timeout + Duration::from_secs(300),
+                &[("range", format!("bytes={start}-{end}"))],
+            )
+            .await?;
+        Ok(axum::body::Body::from_stream(resp.bytes_stream()))
+    }
+
     async fn upload_multipart(&self, key: &str, path: &Path, len: u64) -> Result<(), S3Error> {
         let init = self
             .request(

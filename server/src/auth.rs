@@ -34,35 +34,43 @@ pub struct HomeAuth {
 
 impl HomeAuth {
     pub async fn from_token(state: &AppState, token: &str) -> Result<Self, ApiError> {
-        let row: Option<(String, String, i64)> = sqlx::query_as(
-            "SELECT user_id, device_id, expires_at FROM home_sessions WHERE token_hash = ?",
+        // One round trip: a missing account or device shows up as NULL through the LEFT JOINs.
+        let row: Option<(String, String, i64, Option<i64>, Option<i64>)> = sqlx::query_as(
+            "SELECT s.user_id, s.device_id, s.expires_at, a.deactivated, d.last_seen \
+             FROM home_sessions s \
+             LEFT JOIN accounts a ON a.user_id = s.user_id \
+             LEFT JOIN devices d ON d.device_id = s.device_id \
+             WHERE s.token_hash = ?",
         )
         .bind(hash_token(token))
         .fetch_optional(&state.pool)
         .await?;
 
-        let (user_id, device_id, expires_at) =
+        let (user_id, device_id, expires_at, deactivated, last_seen) =
             row.ok_or_else(|| ApiError::Unauthorized("unknown session".into()))?;
         if expires_at <= now_ms() {
             return Err(ApiError::Unauthorized("session expired".into()));
         }
 
-        let deactivated: Option<i64> =
-            sqlx::query_scalar("SELECT deactivated FROM accounts WHERE user_id = ?")
-                .bind(&user_id)
-                .fetch_optional(&state.pool)
-                .await?;
         match deactivated {
             Some(0) => {}
             Some(_) => return Err(ApiError::Unauthorized("account deactivated".into())),
             None => return Err(ApiError::Unauthorized("account no longer exists".into())),
         }
 
-        sqlx::query("UPDATE devices SET last_seen = ? WHERE device_id = ?")
-            .bind(now_ms())
+        // Minute precision avoids a SQLite write on every read.
+        let now = now_ms();
+        if last_seen.is_none_or(|ts| ts < now - 60_000) {
+            sqlx::query(
+                "UPDATE devices SET last_seen = ? WHERE device_id = ? \
+                 AND (last_seen IS NULL OR last_seen < ?)",
+            )
+            .bind(now)
             .bind(&device_id)
+            .bind(now - 60_000)
             .execute(&state.pool)
             .await?;
+        }
 
         Ok(HomeAuth { user_id, device_id })
     }
@@ -234,5 +242,217 @@ impl FromRequestParts<AppState> for GuildAuth {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         let token = bearer(parts)?;
         GuildAuth::from_token(state, &token).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::util::ulid;
+
+    const USER: &str = "@alice:home.test";
+    const DEVICE: &str = "phone";
+    const TOKEN: &str = "home-session-token";
+
+    /// Own migrated database per test so the cases cannot see each other's rows.
+    struct Fixture {
+        state: AppState,
+        dir: std::path::PathBuf,
+    }
+
+    impl Fixture {
+        async fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("telium-home-auth-{}", ulid()));
+            let mut cfg = Config {
+                server_name: "home.test".into(),
+                database_url: format!("sqlite://{}/test.db?mode=rwc", dir.display()),
+                media_dir: dir.join("media"),
+                ..Default::default()
+            };
+            cfg.backup.enabled = false;
+            cfg.archive.dir = dir.join("cold");
+            let state = crate::build_state_as(cfg, crate::Role::Tool).await.unwrap();
+            Self { state, dir }
+        }
+
+        async fn last_seen(&self) -> Option<i64> {
+            sqlx::query_scalar("SELECT last_seen FROM devices WHERE device_id = ?")
+                .bind(DEVICE)
+                .fetch_optional(&self.state.pool)
+                .await
+                .unwrap()
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// `None` for the account or device means no row at all, so the LEFT JOINs yield NULL.
+    async fn seed(
+        state: &AppState,
+        deactivated: Option<i64>,
+        last_seen: Option<i64>,
+        expires_at: i64,
+    ) {
+        if let Some(deactivated) = deactivated {
+            sqlx::query(
+                "INSERT INTO accounts \
+                 (user_id, localpart, domain, password_hash, created_at, deactivated) \
+                 VALUES (?, 'alice', 'home.test', 'hash', 0, ?)",
+            )
+            .bind(USER)
+            .bind(deactivated)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        }
+        if let Some(last_seen) = last_seen {
+            sqlx::query(
+                "INSERT INTO devices \
+                 (device_id, user_id, name, pubkey_b64, created_at, last_seen, active) \
+                 VALUES (?, ?, 'phone', 'pubkey', 0, ?, 1)",
+            )
+            .bind(DEVICE)
+            .bind(USER)
+            .bind(last_seen)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO home_sessions (token_hash, user_id, device_id, created_at, expires_at) \
+             VALUES (?, ?, ?, 0, ?)",
+        )
+        .bind(hash_token(TOKEN))
+        .bind(USER)
+        .bind(DEVICE)
+        .bind(expires_at)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    }
+
+    fn assert_unauthorized(err: ApiError, want: &str) {
+        match err {
+            ApiError::Unauthorized(msg) => assert_eq!(msg, want),
+            other => panic!("expected Unauthorized({want:?}), got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn last_seen_is_written_once_per_minute() {
+        let f = Fixture::new().await;
+        seed(&f.state, Some(0), Some(0), now_ms() + 60_000).await;
+
+        // First auth, with a stale last_seen (0), writes it.
+        let before = now_ms();
+        let auth = HomeAuth::from_token(&f.state, TOKEN).await.unwrap();
+        assert_eq!(
+            (auth.user_id.as_str(), auth.device_id.as_str()),
+            (USER, DEVICE)
+        );
+        let first = f
+            .last_seen()
+            .await
+            .expect("first auth must write last_seen");
+        assert!(
+            first >= before,
+            "last_seen {first} predates the auth at {before}"
+        );
+
+        // A recent timestamp must not be written again inside the 60s window.
+        let recent = now_ms() - 5_000;
+        sqlx::query("UPDATE devices SET last_seen = ? WHERE device_id = ?")
+            .bind(recent)
+            .bind(DEVICE)
+            .execute(&f.state.pool)
+            .await
+            .unwrap();
+        HomeAuth::from_token(&f.state, TOKEN).await.unwrap();
+        assert_eq!(
+            f.last_seen().await,
+            Some(recent),
+            "auth inside the window wrote last_seen"
+        );
+
+        // Once stale, the next auth refreshes it.
+        let stale = now_ms() - 61_000;
+        sqlx::query("UPDATE devices SET last_seen = ? WHERE device_id = ?")
+            .bind(stale)
+            .bind(DEVICE)
+            .execute(&f.state.pool)
+            .await
+            .unwrap();
+        HomeAuth::from_token(&f.state, TOKEN).await.unwrap();
+        let refreshed = f
+            .last_seen()
+            .await
+            .expect("stale last_seen must be refreshed");
+        assert!(
+            refreshed > stale,
+            "last_seen {refreshed} did not move past {stale}"
+        );
+    }
+
+    #[tokio::test]
+    async fn deactivated_account_is_rejected_without_touching_last_seen() {
+        let f = Fixture::new().await;
+        seed(&f.state, Some(1), Some(1), now_ms() + 60_000).await;
+        assert_unauthorized(
+            HomeAuth::from_token(&f.state, TOKEN).await.unwrap_err(),
+            "account deactivated",
+        );
+        assert_eq!(f.last_seen().await, Some(1));
+    }
+
+    #[tokio::test]
+    async fn missing_account_is_rejected() {
+        let f = Fixture::new().await;
+        seed(&f.state, None, Some(1), now_ms() + 60_000).await;
+        assert_unauthorized(
+            HomeAuth::from_token(&f.state, TOKEN).await.unwrap_err(),
+            "account no longer exists",
+        );
+        assert_eq!(f.last_seen().await, Some(1));
+    }
+
+    #[tokio::test]
+    async fn expired_session_is_rejected() {
+        let f = Fixture::new().await;
+        seed(&f.state, Some(0), Some(1), now_ms() - 1).await;
+        assert_unauthorized(
+            HomeAuth::from_token(&f.state, TOKEN).await.unwrap_err(),
+            "session expired",
+        );
+        assert_eq!(f.last_seen().await, Some(1));
+    }
+
+    #[tokio::test]
+    async fn missing_device_row_does_not_hide_the_session() {
+        let f = Fixture::new().await;
+        seed(&f.state, Some(0), None, now_ms() + 60_000).await;
+        let auth = HomeAuth::from_token(&f.state, TOKEN).await.unwrap();
+        assert_eq!(
+            (auth.user_id.as_str(), auth.device_id.as_str()),
+            (USER, DEVICE)
+        );
+        assert_eq!(
+            f.last_seen().await,
+            None,
+            "the write must not create a device row"
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_session_is_rejected() {
+        let f = Fixture::new().await;
+        assert_unauthorized(
+            HomeAuth::from_token(&f.state, TOKEN).await.unwrap_err(),
+            "unknown session",
+        );
     }
 }
