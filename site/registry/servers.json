@@ -1,5 +1,19 @@
 [
   {
+    "domain": "meowww.cc",
+    "name": "meo(w)³",
+    "description": "meow(w)³ is a private homeserver for now, hosted on private infrastructure",
+    "region": {
+      "label": "Lörrach, DE",
+      "code": "eu-central"
+    },
+    "operator": {
+      "name": "alpwrk",
+      "contact": "mailto:x@alpwrk.cc"
+    },
+    "added": "2026-11-30"
+  },
+  {
     "domain": "notdiscord.fyi",
     "name": "notdiscord.fyi",
     "description": "A telium homeserver",
