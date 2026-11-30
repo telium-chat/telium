@@ -1,0 +1,261 @@
+---
+import Base from '../layouts/Base.astro'
+import Icon from '../components/Icon.astro'
+import CodeBlock from '../components/CodeBlock.astro'
+import { URLS } from '../config'
+
+/* The pitch to the people Telium depends on. It has to be honest in both
+   directions: hosting is not free and not effortless, and it is also smaller,
+   safer and easier to leave than people expect. Every claim here is something
+   the server ships; nothing promises a number we have not measured. */
+
+const install = [
+  '# On a fresh Debian or Ubuntu machine. It asks a few questions, then sets it all up.',
+  'curl -fsSLo bootstrap-native.sh https://raw.githubusercontent.com/telium-chat/telium/main/deploy/bootstrap-native.sh',
+  'sudo bash bootstrap-native.sh',
+] as const
+
+const kinds = [
+  {
+    icon: 'database',
+    name: 'Storage server',
+    tag: 'Easiest way to help',
+    who: 'You have a spare drive or a cheap storage box and want to help without looking after anyone’s account.',
+    what: 'Uploads only. People choose your server in Settings → Media and their files live on it instead of on their homeserver.',
+    roles: ['[roles]', 'identity = false', 'guild = false', 'media = true'],
+    note: 'Uploads are the biggest cost a homeserver has, so this takes real weight off the network.',
+  },
+  {
+    icon: 'users',
+    name: 'Community server',
+    tag: 'For creators and groups',
+    who: 'You run a community and want it to be yours: your name, your rules, no platform that can switch it off.',
+    what: 'Your guilds, their channels and their voice permissions. Members keep their accounts wherever they already are.',
+    roles: ['[roles]', 'identity = false', 'guild = true', 'media = false'],
+    note: 'Add a voice relay beside it if your calls get big.',
+  },
+  {
+    icon: 'server',
+    name: 'Homeserver',
+    tag: 'Where accounts live',
+    who: 'You want to give people a home on Telium: friends, a school club, or anyone at all.',
+    what: 'Accounts, sign-in, DMs, and by default those people’s uploads. Open it to everyone, or only to people you give a code to.',
+    roles: ['[roles]', 'identity = true', 'guild = true', 'media = true'],
+    note: 'This is the one the directory lists and new people are recommended to.',
+  },
+  {
+    icon: 'microphone',
+    name: 'Voice relay',
+    tag: 'Bandwidth, not disk',
+    who: 'You have a machine with a good connection and want group calls to scale.',
+    what: 'Carries voice and video once a call outgrows direct connections. It stores nothing.',
+    roles: [],
+    note: 'It has its own small installer and its own directory.',
+    link: { href: URLS.sfus, label: 'See the relay directory' },
+  },
+] as const
+
+const nets = [
+  {
+    icon: 'gauge',
+    title: 'Your bill has a ceiling',
+    body: 'Set a maximum number of accounts or a disk floor, and signups close on their own when you reach it. Invite codes can’t get past it, and the directory stops sending people your way. Raise it whenever you like.',
+  },
+  {
+    icon: 'ruler-measure',
+    title: 'Uploads have limits you choose',
+    body: 'Per-person quotas, a whole-server cap, a free-space reserve and optional expiry for old attachments. Uploads are what fill disks, and every one of those settings is in the config file.',
+  },
+  {
+    icon: 'door-exit',
+    title: 'You can stop without stranding anyone',
+    body: 'Telium was built so that people can move. If you shut down, you announce a date and your users take their accounts and communities to another server.',
+    link: { href: URLS.migrationSpec, label: 'How migration works' },
+  },
+  {
+    icon: 'shield-check',
+    title: 'It checks itself',
+    body: 'Scheduled backups are on from the start. The telium-server check command grades your configuration and names the fix for anything risky, and the admin console warns you before you run out of room.',
+  },
+] as const
+---
+
+<Base
+  title="Host a server"
+  description="Telium runs on servers people choose to host. Find the kind that fits you: storage, a community, a homeserver or a voice relay. See what it takes, and the safety nets that keep it small and safe."
+>
+  <section class="page pt-14 pb-12 sm:pt-20">
+    <p class="eyebrow">Host a server</p>
+    <h1 class="h2 mt-3 max-w-[22ch]">Telium runs on servers people choose to host.</h1>
+    <p class="prose-measure mt-6 text-[15.5px] leading-relaxed text-muted">
+      There is no company data centre behind Telium. Every account, community, file and call lives
+      on a server someone decided to run. That doesn't have to mean a big commitment. You can host
+      one piece, for the people you care about, with a ceiling on what it costs you, and stop
+      whenever you need to without leaving anyone behind.
+    </p>
+  </section>
+
+  <section class="band">
+    <div class="page">
+      <p class="eyebrow">Pick your size</p>
+      <h2 class="h2 mt-3 max-w-[24ch]">Four ways to host, from “a spare drive” to “a home for strangers”.</h2>
+      <p class="prose-measure mt-4 text-[15.5px] leading-relaxed text-muted">
+        It is one program. A setting called <code>roles</code> decides which jobs it does, so a
+        small server can grow into a bigger one later without starting over.
+      </p>
+
+      <div class="mt-10 grid gap-4 md:grid-cols-2">
+        {
+          kinds.map((kind) => (
+            <article class="panel flex min-w-0 flex-col p-6">
+              <div class="flex items-center justify-between gap-3">
+                <h3 class="flex items-center gap-2.5 text-[17px] font-semibold">
+                  <Icon name={kind.icon} size={18} class="text-accent" />
+                  {kind.name}
+                </h3>
+                <span class="pill">{kind.tag}</span>
+              </div>
+              <p class="mt-4 text-[14.5px] leading-relaxed text-muted">
+                <strong class="text-foreground">For you if</strong> {kind.who}
+              </p>
+              <p class="mt-2 text-[14.5px] leading-relaxed text-muted">
+                <strong class="text-foreground">It holds</strong> {kind.what}
+              </p>
+              {kind.roles.length > 0 && (
+                <pre class="panel-inset mt-4 overflow-x-auto px-3.5 py-2.5 font-mono text-[12.5px] leading-relaxed">{kind.roles.join('\n')}</pre>
+              )}
+              <p class="mt-4 text-[13.5px] leading-relaxed text-muted">{kind.note}</p>
+              {'link' in kind && kind.link && (
+                <a href={kind.link.href} class="mt-3 inline-flex items-center gap-1.5 text-[13.5px] text-link hover:underline">
+                  {kind.link.label}
+                  <Icon name="arrow-up-right" size={14} />
+                </a>
+              )}
+            </article>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="page">
+      <p class="eyebrow">Safety nets</p>
+      <h2 class="h2 mt-3 max-w-[22ch]">Small on purpose, and easy to leave.</h2>
+      <p class="prose-measure mt-4 text-[15.5px] leading-relaxed text-muted">
+        The two worries that stop most people from hosting are “what if it gets expensive?” and
+        “what if I want to stop?”. Telium answers both in the server itself.
+      </p>
+      <div class="mt-10 grid gap-x-10 gap-y-8 md:grid-cols-2">
+        {
+          nets.map((net) => (
+            <div class="min-w-0">
+              <h3 class="flex items-center gap-2.5 text-[16px] font-semibold">
+                <Icon name={net.icon} size={17} class="text-accent" />
+                {net.title}
+              </h3>
+              <p class="mt-2 text-[14.5px] leading-relaxed text-muted">{net.body}</p>
+              {'link' in net && net.link && (
+                <a href={net.link.href} class="mt-2 inline-flex items-center gap-1.5 text-[13.5px] text-link hover:underline">
+                  {net.link.label}
+                  <Icon name="arrow-up-right" size={14} />
+                </a>
+              )}
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="install">
+    <div class="page">
+      <div class="grid gap-10 lg:grid-cols-2 lg:gap-16">
+        <div class="min-w-0">
+          <p class="eyebrow">Set it up</p>
+          <h2 class="h2 mt-3 max-w-[18ch]">One installer, a few questions.</h2>
+          <p class="prose-measure mt-6 text-[15.5px] leading-relaxed text-muted">
+            The installer asks for your domain, whether anyone may sign up or only people you give a
+            code to, and how much space to keep free. Then it installs the server and its backups, and can set up HTTPS for you.
+            There is no separate database to run.
+          </p>
+          <p class="prose-measure mt-4 text-[15.5px] leading-relaxed text-muted">
+            What it costs depends mostly on uploads, which you limit. A small rented server or an
+            old machine at home is enough for a group of friends. Measure before you open up to
+            strangers, then set your ceiling from what you see.
+          </p>
+          <a href={URLS.docs} class="mt-6 inline-flex items-center gap-1.5 text-[14px] text-link hover:underline">
+            Self-hosting documentation
+            <Icon name="arrow-up-right" size={14} />
+          </a>
+        </div>
+        <div class="min-w-0 lg:pt-14">
+          <CodeBlock lines={install} label="Install" />
+          <p class="mt-4 text-[13px] leading-relaxed text-muted">
+            Prefer to read it first? Download the script, open it, then run it. It fetches its
+            helper scripts from the Telium repository and checks the server download against a
+            published checksum.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="page grid gap-10 lg:grid-cols-2 lg:gap-16">
+      <div class="min-w-0">
+        <p class="eyebrow">Get credit</p>
+        <h2 class="h2 mt-3 max-w-[20ch]">Your name on what you run.</h2>
+        <p class="prose-measure mt-6 text-[15.5px] leading-relaxed text-muted">
+          Listed homeservers and relays show who runs them, where they are, and their measured
+          uptime. A homeserver that opts in to recommendations is offered to people signing up for
+          the first time, so hosting is also how a new community finds its members.
+        </p>
+        <div class="mt-6 flex flex-wrap gap-x-6 gap-y-2.5">
+          <a href={URLS.list} class="inline-flex items-center gap-1.5 text-[14px] text-link hover:underline">
+            List your server
+            <Icon name="arrow-up-right" size={14} />
+          </a>
+          <a href={URLS.servers} class="inline-flex items-center gap-1.5 text-[14px] text-link hover:underline">
+            See the homeserver directory
+            <Icon name="arrow-up-right" size={14} />
+          </a>
+        </div>
+      </div>
+      <div class="min-w-0">
+        <p class="eyebrow">Make it a business</p>
+        <h2 class="h2 mt-3 max-w-[20ch]">Host for people who can’t.</h2>
+        <p class="prose-measure mt-6 text-[15.5px] leading-relaxed text-muted">
+          Plenty of communities want their own server and have nobody to run it. A hosting provider
+          publishes a signed catalogue of plans, free or paid. Homeservers that subscribe to it show
+          those plans to people when they create a guild. If you are good at running servers,
+          that’s a way to be paid for it, and a way for Telium to grow without anyone working for
+          free.
+        </p>
+        <a href={`${URLS.github}/issues`} class="mt-6 inline-flex items-center gap-1.5 text-[14px] text-link hover:underline">
+          Talk to us about becoming a provider
+          <Icon name="arrow-up-right" size={14} />
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="page">
+      <p class="eyebrow">The responsible part</p>
+      <h2 class="h2 mt-3 max-w-[24ch]">Hosting people’s things means answering for them.</h2>
+      <ul class="prose-measure mt-6 list-disc space-y-2 pl-5 text-[15.5px] leading-relaxed text-muted">
+        <li>
+          Publish an abuse contact (<code>[moderation] abuse_contact</code>) that a person reads.
+          Anyone can look it up on the <a href="/abuse#find" class="text-link underline underline-offset-2">abuse page</a>.
+        </li>
+        <li>Act on reports. The admin console has a moderation queue for them.</li>
+        <li>Keep backups somewhere other than the server's own disk.</li>
+        <li>
+          If you open signups to strangers, write down your rules, and know what you will do if
+          someone uploads something illegal.
+        </li>
+      </ul>
+    </div>
+  </section>
+</Base>

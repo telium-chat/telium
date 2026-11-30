@@ -29,6 +29,7 @@ export const URLS = {
   servers: '/servers',
   sfus: '/sfus',
   list: '/list',
+  host: '/host',
   download: '/download',
   github: 'https://github.com/telium-chat/telium',
   docs: 'https://docs.telium.chat',
