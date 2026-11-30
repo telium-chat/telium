@@ -1,30 +1,14 @@
-import { useEffect, useState } from 'react';
-import { useStore } from '../../hooks/useStore.jsx';
+import { useState } from 'react';
+import { useStore, useStoreEvent } from '../../hooks/useStore.jsx';
 import {
-  ChoiceCard, ChoiceList, Field, MoonIcon, Section, Select, SunIcon, Switch,
+  Field, Notice, Section, Select, Switch,
 } from '../../components/index.js';
 import { useT } from '../../lib/i18n/react.jsx';
-import { dateOrder, setLocale, translationStatus } from '../../lib/i18n/index.js';
-import { loadCatalog } from '../../lib/i18n/catalog/index.js';
-import { LOCALES, localeOptions, listLanguages } from '../../lib/i18n/locale.js';
 import {
-  PRESETS, RANGES, resolveScheme, schemeParams, schemePreview,
+  PRESETS, RANGES, resolveScheme, schemeParams,
 } from '../../lib/scheme.js';
-
-function Swatch({ scheme }) {
-  const { background, surface, accent } = schemePreview(scheme);
-  return (
-    <span className="flex shrink-0 items-center" aria-hidden>
-      {[background, surface, accent].map((colour, index) => (
-        <span
-          key={colour}
-          className="size-4 rounded-full border border-border"
-          style={{ backgroundColor: colour, marginInlineStart: index ? '-5px' : 0 }}
-        />
-      ))}
-    </span>
-  );
-}
+import { usableTheme } from '../../lib/themes.js';
+import { ThemeMarketplaceSection } from './ThemeMarketplaceSection.jsx';
 
 function Knob({
   label, hint, value, min, max, step, format, onChange,
@@ -50,54 +34,10 @@ function Knob({
   );
 }
 
-function LanguageSection() {
-  const t = useT();
-  const store = useStore();
-  const prefs = store.prefs;
-  const [, bump] = useState(0);
-
-  useEffect(() => {
-    let live = true;
-    Promise.all(LOCALES.filter((locale) => locale.load).map((locale) => loadCatalog(locale.tag).catch(() => null)))
-      .then(() => { if (live) bump((n) => n + 1); });
-    return () => { live = false; };
-  }, []);
-
-  const status = translationStatus();
-  const started = status.filter((entry) => entry.translated > 0);
-  const incomplete = started.filter((entry) => entry.translated < entry.total);
-  const state = started.length === 0 ? 'none' : (incomplete.length ? 'partial' : 'complete');
-  const named = (incomplete.length ? incomplete : started).map((entry) => entry.tag);
-
-  const choose = (preference) => {
-    prefs.locale = preference;
-    store.savePrefs();
-    setLocale(preference).then((active) => {
-      if (preference !== 'auto' && active !== preference) {
-        prefs.locale = 'auto';
-        store.savePrefs();
-      }
-      bump((n) => n + 1);
-    });
-  };
-
-  return (
-    <Section title={t('settings.language.title')}>
-      <Field
-        label={t('settings.language.label')}
-        hint={t('settings.language.hint', { state, languages: listLanguages(named) })}
-      >
-        <Select
-          value={prefs.locale || 'auto'}
-          options={localeOptions(t('settings.language.auto'))}
-          onChange={(event) => choose(event.target.value)}
-        />
-      </Field>
-    </Section>
-  );
-}
-
-export function AppearancePane() {
+/// "Build your own": the slider scheme that predates the marketplace. It
+/// stays beside the included themes, and like them it pauses while a
+/// community theme owns the palette.
+function CustomSchemeSection({ locked }) {
   const t = useT();
   const store = useStore();
   const prefs = store.prefs;
@@ -105,16 +45,24 @@ export function AppearancePane() {
   const set = (fn) => { fn(); store.savePrefs(); bump((n) => n + 1); };
 
   const scheme = resolveScheme(prefs.scheme, prefs.theme);
+  const custom = scheme.id === 'custom';
   const range = RANGES[scheme.mode];
 
   const percent = (value) => t('settings.scheme.reading.percent', { value });
   const degrees = (value) => t('settings.scheme.reading.degrees', { value });
   const amount = (value) => t('settings.scheme.reading.amount', { value });
 
-  const choose = (id) => set(() => {
-    const preset = PRESETS.find((entry) => entry.id === id);
-    prefs.scheme = preset ? preset.id : schemeParams(scheme);
-    prefs.theme = preset ? preset.mode : scheme.mode;
+  const toggle = (next) => set(() => {
+    if (next) {
+      // Start from whatever is on screen, so switching on changes nothing
+      // until a slider moves.
+      prefs.scheme = schemeParams(scheme);
+      prefs.theme = scheme.mode;
+    } else {
+      const preset = PRESETS.find((entry) => entry.mode === scheme.mode) || PRESETS[0];
+      prefs.scheme = preset.id;
+      prefs.theme = preset.mode;
+    }
   });
 
   const tune = (patch) => set(() => {
@@ -124,39 +72,18 @@ export function AppearancePane() {
   });
 
   return (
-    <>
-      <Section title={t('settings.theme.title')} description={t('settings.theme.description')}>
-        <ChoiceList value={scheme.id} onChange={choose}>
-          {PRESETS.map((preset) => (
-            <ChoiceCard
-              key={preset.id}
-              value={preset.id}
-              icon={preset.mode === 'light' ? SunIcon : MoonIcon}
-              label={t(`settings.theme.preset.${preset.id}.name`)}
-              description={t(`settings.theme.preset.${preset.id}.description`)}
-              trailing={<Swatch scheme={preset} />}
-            />
-          ))}
-          <ChoiceCard
-            value="custom"
-            icon={scheme.mode === 'light' ? SunIcon : MoonIcon}
-            label={t('settings.theme.custom.label')}
-            description={t('settings.theme.custom.description')}
-            trailing={scheme.id === 'custom' ? <Swatch scheme={scheme} /> : null}
-          />
-        </ChoiceList>
-      </Section>
-
-      {scheme.id === 'custom' ? (
-        <Section
-          title={t('settings.scheme.title')}
-          description={t('settings.scheme.description')}
-        >
-          <div className="divide-y divide-border panel px-3.5 py-1">
-            <Field
-              label={t('settings.scheme.mode.label')}
-              hint={t('settings.scheme.mode.hint')}
-            >
+    <Section title={t('settings.scheme.title')} description={t('settings.scheme.description')}>
+      <div className="divide-y divide-border panel px-3.5 py-1">
+        <Switch
+          label={t('settings.theme.custom.label')}
+          hint={t('settings.theme.custom.description')}
+          checked={custom}
+          disabled={locked}
+          onChange={toggle}
+        />
+        {custom && !locked ? (
+          <>
+            <Field label={t('settings.scheme.mode.label')} hint={t('settings.scheme.mode.hint')}>
               <Select
                 value={scheme.mode}
                 options={[
@@ -168,9 +95,7 @@ export function AppearancePane() {
             </Field>
             <Knob
               label={t('settings.scheme.depth.label')}
-              hint={scheme.mode === 'dark'
-                ? t('settings.scheme.depth.hintDark')
-                : t('settings.scheme.depth.hintLight')}
+              hint={scheme.mode === 'dark' ? t('settings.scheme.depth.hintDark') : t('settings.scheme.depth.hintLight')}
               value={scheme.depth}
               min={range.depth[0]}
               max={range.depth[1]}
@@ -227,53 +152,53 @@ export function AppearancePane() {
               format={amount}
               onChange={(accentChroma) => tune({ accentChroma })}
             />
-          </div>
-        </Section>
-      ) : null}
+          </>
+        ) : null}
+      </div>
+      {custom && locked ? <Notice tone="accent">{t('settings.theme.locked')}</Notice> : null}
+    </Section>
+  );
+}
 
-      <LanguageSection />
+export function AppearancePane() {
+  const store = useStore();
+  const prefs = store.prefs;
+  // The active card and the lock are read from prefs here, not in the
+  // section, so this pane has to repaint when they change.
+  useStoreEvent('prefs');
 
-      <Section title={t('settings.messages.title')}>
-        <Field
-          label={t('settings.messages.dateFormat.label')}
-          hint={t('settings.messages.dateFormat.hint')}
-        >
-          <Select
-            value={dateOrder(prefs.dateFormat)}
-            options={[
-              ['mdy', t('settings.messages.dateFormat.mdy')],
-              ['dmy', t('settings.messages.dateFormat.dmy')],
-            ]}
-            onChange={(event) => set(() => { prefs.dateFormat = event.target.value; })}
-          />
-        </Field>
-        <div className="divide-y divide-border panel px-3">
-          <Switch
-            label={t('settings.messages.compact.label')}
-            hint={t('settings.messages.compact.hint')}
-            checked={Boolean(prefs.compact)}
-            onChange={(next) => set(() => { prefs.compact = next; })}
-          />
-          <Switch
-            label={t('settings.messages.members.label')}
-            hint={t('settings.messages.members.hint')}
-            checked={prefs.members !== false}
-            onChange={(next) => set(() => { prefs.members = next; })}
-          />
-          <Switch
-            label={t('settings.messages.typing.label')}
-            hint={t('settings.messages.typing.hint')}
-            checked={prefs.typing !== false}
-            onChange={(next) => set(() => { prefs.typing = next; })}
-          />
-          <Switch
-            label={t('settings.messages.gifFavorites.label')}
-            hint={t('settings.messages.gifFavorites.hint')}
-            checked={Boolean(prefs.gifOpensFavorites)}
-            onChange={(next) => set(() => { prefs.gifOpensFavorites = next; })}
-          />
-        </div>
-      </Section>
+  // A marketplace theme owns the palette while it is on — "on" meaning its
+  // CSS is actually on this device and allowed by the network policy. A
+  // synced id whose CSS went missing (a fresh install, a wiped browser) or
+  // that the policy refuses must not lock the included themes: the honest
+  // state is "nothing applied", so they stay clickable.
+  const marketThemeOn = Boolean(prefs.marketTheme) && Boolean(usableTheme(prefs.marketTheme));
+  // A custom scheme is no included theme, so no card may claim to be active.
+  const resolvedId = resolveScheme(prefs.scheme, prefs.theme).id;
+  const activeId = PRESETS.some((preset) => preset.id === resolvedId) ? resolvedId : null;
+
+  const choose = (id) => {
+    if (marketThemeOn) return;
+    const preset = PRESETS.find((entry) => entry.id === id);
+    if (preset) {
+      // Picking an included theme also clears a stale synced theme id, so a
+      // missing-CSS ghost can never linger and lock anything again.
+      prefs.scheme = preset.id;
+      prefs.theme = preset.mode;
+      prefs.marketTheme = null;
+      store.savePrefs();
+    }
+  };
+
+  return (
+    <>
+      <ThemeMarketplaceSection
+        base={PRESETS}
+        baseActiveId={activeId}
+        baseLocked={marketThemeOn}
+        onChooseBase={choose}
+      />
+      <CustomSchemeSection locked={marketThemeOn} />
     </>
   );
 }
