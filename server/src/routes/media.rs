@@ -2129,12 +2129,15 @@ pub async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> 
             "e2ee": "mls-exporter",
         },
         "registration_open": crate::sunset::registration_open(&state).await,
+        // Closed because `[registration.capacity]` was reached, not by choice.
+        "registration_full": crate::capacity::is_full(&state).await,
         "registration_codes_supported": true,
         "registration_code_required": !state.cfg.registration.open,
         "registration_min_password_len": state.cfg.registration.min_password_len,
         "onboarding": {
             "recommendations": {
-                "accepting": state.cfg.registration.recommendations.accepting,
+                "accepting": state.cfg.registration.recommendations.accepting
+                    && !crate::capacity::is_full(&state).await,
                 "referral_weight": state.cfg.registration.recommendations.referral_weight,
                 "suggest_alternatives": state.cfg.registration.recommendations.suggest_alternatives,
             }

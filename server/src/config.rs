@@ -1151,6 +1151,19 @@ pub struct Registration {
     pub admins: Vec<String>,
     /// Also needs the registry to opt this domain in.
     pub recommendations: RecommendationParticipation,
+    /// Signups close by themselves at either limit (`crate::capacity`).
+    pub capacity: Capacity,
+}
+
+/// `0` turns a limit off. Applies to open signups and registration codes alike.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Capacity {
+    /// Accounts this homeserver will hold; deleted accounts free their place.
+    pub max_accounts: i64,
+    /// Close signups when the filesystem holding `media_dir` has less free than this.
+    #[serde(deserialize_with = "de_bytes_i64")]
+    pub min_free_bytes: i64,
 }
 
 impl Registration {
@@ -1926,6 +1939,7 @@ impl Default for Registration {
             first_account_is_admin: true, // legacy deployments keep their existing behavior
             admins: Vec::new(),
             recommendations: RecommendationParticipation::default(),
+            capacity: Capacity::default(),
         }
     }
 }
@@ -2086,6 +2100,9 @@ impl Config {
         }
         if self.backup.min_free_bytes < 0 {
             anyhow::bail!("backup.min_free_bytes cannot be negative");
+        }
+        if self.registration.capacity.max_accounts < 0 || self.registration.capacity.min_free_bytes < 0 {
+            anyhow::bail!("registration.capacity.max_accounts and min_free_bytes cannot be negative");
         }
         if !(self.roles.identity || self.roles.guild || self.roles.media) {
             anyhow::bail!("at least one role must be enabled");

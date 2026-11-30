@@ -91,7 +91,9 @@ pub async fn well_known(
         "relocation": relocation,
         "onboarding": {
             "recommendations": {
-                "accepting": state.cfg.registration.recommendations.accepting,
+                // A full server stops being recommended without anyone editing the registry.
+                "accepting": state.cfg.registration.recommendations.accepting
+                    && !crate::capacity::is_full(&state).await,
                 "referral_weight": state.cfg.registration.recommendations.referral_weight,
                 "suggest_alternatives": state.cfg.registration.recommendations.suggest_alternatives,
             }

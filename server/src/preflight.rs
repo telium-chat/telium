@@ -321,6 +321,20 @@ pub fn audit(cfg: &Config, config_path: Option<&Path>) -> Audit {
         });
     }
 
+    if prod && cfg.registration.open && cfg.roles.identity
+        && cfg.registration.capacity.max_accounts == 0 && cfg.registration.capacity.min_free_bytes == 0 {
+        f.push(Finding {
+            key: "registration.capacity".into(),
+            level: Level::Warn,
+            exposes: "public signups have no ceiling: nothing stops this server taking more \
+                      accounts than its disk or its operator's budget can hold."
+                .into(),
+            remedy: "set `[registration.capacity] max_accounts` (and optionally `min_free_bytes`) \
+                     so signups close by themselves when the server is full."
+                .into(),
+        });
+    }
+
     if prod && !cfg.rate_limit.enabled {
         f.push(Finding {
             key: "rate_limit.enabled".into(),

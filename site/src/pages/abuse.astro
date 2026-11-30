@@ -1,12 +1,22 @@
 ---
 import LegalPage from '../components/LegalPage.astro'
 import { URLS } from '../config'
+import { servers } from '../lib/servers'
+
+/* What the directory knows, embedded at build time so a listed server can be
+   answered without the visitor's browser contacting anyone. */
+const directory = Object.fromEntries(servers.map((server) => [server.domain, {
+  name: server.name,
+  operator: server.operator,
+  abuseContact: server.probe.upload?.abuse_contact ?? null,
+  checkedAt: server.probe.checked_at ?? null,
+}]))
 ---
 
 <LegalPage
   title="Abuse and takedowns"
   description="How to report abuse on Telium: who can act, and how to reach them."
-  updated="2026-11-13"
+  updated="2026-11-27"
 >
   <p>
     Telium has no central authority. The people who can actually remove content or
@@ -31,12 +41,37 @@ import { URLS } from '../config'
     </li>
   </ul>
 
+  <h2 id="find">Find who runs a server</h2>
+  <p>
+    Paste a Telium address like <code>@name:domain</code>, a link, or just the server's
+    domain. Servers in the <a href={URLS.servers}>directory</a> are answered from it. For
+    any other server you can ask the server itself.
+  </p>
+  <form class="lookup mt-4 flex flex-wrap gap-2" data-lookup novalidate>
+    <label for="lookup-input" class="sr-only">Telium address, link or server domain</label>
+    <input
+      id="lookup-input"
+      name="q"
+      type="text"
+      inputmode="url"
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+      placeholder="@name:example.org"
+      class="lookup-input min-w-0 flex-1"
+      required
+    />
+    <button type="submit" class="lookup-button">Look up</button>
+  </form>
+  <div class="lookup-result mt-4" data-lookup-result aria-live="polite" hidden></div>
+  <script type="application/json" id="abuse-directory" set:html={JSON.stringify(directory).replace(/</g, '\\u003c')} />
+  <noscript><p>This lookup needs JavaScript. The <a href={URLS.servers}>directory</a> lists every operator contact without it.</p></noscript>
+
   <h2>If you are outside Telium</h2>
   <p>
     Find the server's domain: in a Telium address <code>@name:domain</code> it is the part
-    after the colon. Servers listed in the <a href={URLS.servers}>directory</a> must give an
-    operator contact that reaches a person. For other servers, look for a contact on the
-    server's own website, or ask its administrators in a guild hosted there. Send the operator
+    after the colon, and the lookup above finds its contact. Servers listed in the
+    directory must give an operator contact that reaches a person. Send the operator
     the address of the content, what is wrong with it and,
     if the law requires it, the legal basis for your request.
   </p>
@@ -57,3 +92,140 @@ import { URLS } from '../config'
     well as the operator. Do not copy or forward the material itself.
   </p>
 </LegalPage>
+
+
+<script>
+  import { lookupLive, parseDomain, safeContact } from '../lib/abuse-lookup.mjs'
+
+  type Listed = {
+    name: string
+    operator: { name: string; contact: string }
+    abuseContact: string | null
+    checkedAt: string | null
+  }
+
+  const directory: Record<string, Listed> = JSON.parse(document.getElementById('abuse-directory')?.textContent || '{}')
+  const form = document.querySelector<HTMLFormElement>('[data-lookup]')
+  const out = document.querySelector<HTMLElement>('[data-lookup-result]')
+
+  const el = (tag: string, text?: string, className?: string) => {
+    const node = document.createElement(tag)
+    if (text) node.textContent = text
+    if (className) node.className = className
+    return node
+  }
+
+  /* Only mailto: and https: ever become links; everything else is plain text. */
+  const contactNode = (raw: string | null) => {
+    const contact = safeContact(raw)
+    if (!contact) return null
+    if (!contact.href) return el('span', contact.label)
+    const a = el('a', contact.label) as HTMLAnchorElement
+    a.href = contact.href
+    a.rel = 'noopener noreferrer nofollow'
+    if (contact.href.startsWith('https:')) a.target = '_blank'
+    return a
+  }
+
+  const row = (list: HTMLElement, label: string, value: Node | string | null) => {
+    if (!value) return
+    const item = el('li')
+    item.append(el('strong', label + ': '), typeof value === 'string' ? document.createTextNode(value) : value)
+    list.append(item)
+  }
+
+  const day = (iso: string | null) => (iso ? iso.slice(0, 10) : null)
+
+  const askButton = (domain: string, target: HTMLElement) => {
+    const wrap = el('p')
+    const button = el('button', `Ask ${domain} directly`, 'lookup-button') as HTMLButtonElement
+    button.type = 'button'
+    const note = el('span', ` Your browser will contact ${domain}, which will see your IP address.`, 'text-[13px]')
+    button.addEventListener('click', async () => {
+      button.disabled = true
+      button.textContent = 'Asking…'
+      try {
+        const live = await lookupLive(domain)
+        const list = el('ul')
+        row(list, `${domain} answered just now`, contactNode(live.abuseContact) ?? 'it publishes no abuse contact')
+        if (live.movedTo) row(list, 'Moved to', live.movedTo)
+        wrap.replaceWith(list)
+        if (!live.abuseContact) target.append(noContact(domain))
+      } catch (error) {
+        wrap.replaceWith(el('p', `Could not get an answer: ${(error as Error).message}.`))
+        target.append(noContact(domain))
+      }
+    })
+    wrap.append(button, note)
+    return wrap
+  }
+
+  const noContact = (domain: string) => {
+    const p = el('p')
+    p.append(
+      `If ${domain} gives you no way to reach its operator, look for a contact on its website or ask its moderators in a guild hosted there. If it hosts serious abuse and will not answer, `,
+    )
+    const gh = el('a', 'tell us on GitHub') as HTMLAnchorElement
+    gh.href = 'https://github.com/telium-chat/telium/issues'
+    p.append(gh, ' and we can remove it from the directory.')
+    return p
+  }
+
+  form?.addEventListener('submit', (event) => {
+    event.preventDefault()
+    if (!out) return
+    const raw = (form.elements.namedItem('q') as HTMLInputElement).value
+    const domain = parseDomain(raw)
+    out.replaceChildren()
+    out.hidden = false
+    if (!domain) {
+      out.append(el('p', 'That does not look like a Telium address or server domain. Try something like @name:example.org.'))
+      return
+    }
+    out.append(el('h3', domain, 'lookup-title'))
+    const listed = directory[domain]
+    if (listed) {
+      const list = el('ul')
+      row(list, 'Operator', listed.operator?.name ?? null)
+      row(list, 'Operator contact', contactNode(listed.operator?.contact ?? null))
+      row(list, 'Abuse contact it publishes', contactNode(listed.abuseContact) ?? 'none published')
+      if (listed.checkedAt) row(list, 'Last checked', day(listed.checkedAt))
+      out.append(el('p', 'Listed in the Telium directory.'), list, askButton(domain, out))
+    } else {
+      out.append(el('p', 'This server is not in the directory, so only the server itself can say who runs it.'), askButton(domain, out))
+    }
+  })
+</script>
+
+<style>
+  .lookup-input {
+    border: 1px solid var(--color-separator);
+    border-radius: 6px;
+    padding: 0.5rem 0.75rem;
+    background: transparent;
+    color: var(--color-foreground);
+    font-size: 15px;
+  }
+  .lookup-input:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+  :global(.lookup-button) {
+    border: 1px solid var(--color-separator);
+    border-radius: 6px;
+    padding: 0.45rem 0.9rem;
+    color: var(--color-foreground);
+    font-weight: 500;
+    font-size: 14px;
+  }
+  :global(.lookup-button:hover:not(:disabled)) {
+    border-color: var(--color-accent);
+  }
+  :global(.lookup-button:disabled) {
+    opacity: 0.6;
+  }
+  :global(.lookup-title) {
+    color: var(--color-foreground);
+    font-weight: 600;
+  }
+</style>

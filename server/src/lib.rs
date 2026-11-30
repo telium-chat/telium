@@ -5,6 +5,7 @@ pub mod admin;
 pub mod auth;
 pub mod backup;
 pub mod bot_receipts;
+pub mod capacity;
 pub mod cold;
 pub mod config;
 pub mod crypto;

@@ -121,6 +121,7 @@ pub async fn allow_start(state: &AppState, code: Option<&str>) -> ApiResult<()> 
         return Err(ApiError::Forbidden("registration is closed during shutdown".into())
             .with_code(crate::errcodes::REGISTRATION_CLOSED));
     }
+    crate::capacity::enforce(state).await?;
     if state.cfg.registration.open {
         return Ok(());
     }

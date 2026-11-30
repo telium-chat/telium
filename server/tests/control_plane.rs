@@ -27,6 +27,10 @@ async fn start_private() -> Server {
 }
 
 async fn start_with_policy(registration_open: bool) -> Server {
+    start_configured(registration_open, |_| {}).await
+}
+
+async fn start_configured(registration_open: bool, tweak: impl FnOnce(&mut Config)) -> Server {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("telium-control-plane-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -45,6 +49,7 @@ async fn start_with_policy(registration_open: bool) -> Server {
     cfg.archive.dir = dir.join("cold");
     cfg.registration.open = registration_open;
     cfg.registration.first_account_is_admin = registration_open;
+    tweak(&mut cfg);
 
     let state = telium_server::build_state(cfg).await.unwrap();
     let app = telium_server::routes::router(state.clone());
@@ -1037,3 +1042,65 @@ async fn one_use_code_is_atomic_under_concurrent_signup() {
     assert_eq!(uses, 1);
 }
 
+
+
+#[tokio::test]
+async fn signups_close_by_themselves_at_the_account_limit_and_reopen_when_a_place_frees() {
+    // `start` registers "founder", so a limit of 3 leaves two places.
+    let s = start_configured(true, |cfg| {
+        cfg.registration.capacity.max_accounts = 3;
+        cfg.registration.recommendations.accepting = true;
+    }).await;
+    let (_, caps) = s.get("/_telium/v1/capabilities", None).await;
+    assert_eq!((&caps["registration_open"], &caps["registration_full"]), (&json!(true), &json!(false)), "{caps}");
+    assert_eq!(caps["onboarding"]["recommendations"]["accepting"], true);
+
+    for name in ["second", "third"] {
+        let (status, body) = s.post("/_telium/v1/register", None, json!({
+            "localpart": name, "password": "correct horse battery",
+        })).await;
+        assert_eq!(status, 200, "{name}: {body}");
+    }
+    let (status, body) = s.post("/_telium/v1/register", None, json!({
+        "localpart": "fourth", "password": "correct horse battery",
+    })).await;
+    assert_eq!(status, 403, "{body}");
+    assert_eq!(body["code"], "registration_closed", "{body}");
+
+    let (_, caps) = s.get("/_telium/v1/capabilities", None).await;
+    assert_eq!((&caps["registration_open"], &caps["registration_full"]), (&json!(false), &json!(true)), "{caps}");
+    assert_eq!(caps["onboarding"]["recommendations"]["accepting"], false, "a full server must leave the recommendation feed");
+    let (_, wk) = s.get("/.well-known/telium/server", None).await;
+    assert_eq!(wk["onboarding"]["recommendations"]["accepting"], false, "{wk}");
+
+    // Deleting an account frees its place.
+    sqlx::query("UPDATE accounts SET deleted_at = 1 WHERE localpart = 'third'")
+        .execute(&s.state.pool).await.unwrap();
+    let (status, body) = s.post("/_telium/v1/register", None, json!({
+        "localpart": "fourth", "password": "correct horse battery",
+    })).await;
+    assert_eq!(status, 200, "{body}");
+}
+
+#[tokio::test]
+async fn a_generous_registration_code_does_not_raise_the_ceiling() {
+    let s = start_configured(false, |cfg| cfg.registration.capacity.max_accounts = 1).await;
+    let issue = telium_server::registration_codes::create(&s.state.pool, "operator", "creator batch", 50, 3600)
+        .await.unwrap();
+    let register = |name: &'static str| {
+        let code = issue.code.clone();
+        let s = &s;
+        async move {
+            s.post("/_telium/v1/register", None, json!({
+                "localpart": name, "password": "correct horse battery", "registration_code": code,
+            })).await
+        }
+    };
+    let (status, body) = register("first").await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = register("second").await;
+    assert_eq!((status, body["code"].as_str()), (403, Some("registration_closed")), "{body}");
+    let uses: i64 = sqlx::query_scalar("SELECT uses FROM registration_codes WHERE id = ?")
+        .bind(&issue.id).fetch_one(&s.state.pool).await.unwrap();
+    assert_eq!(uses, 1, "a refused signup must not spend a code use");
+}
