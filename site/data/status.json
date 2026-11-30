@@ -1,10 +1,76 @@
 {
-  "generated_at": "2026-11-30T07:57:48.966Z",
+  "generated_at": "2026-11-30T20:03:01.236Z",
   "servers": {
+    "meowww.cc": {
+      "domain": "meowww.cc",
+      "ok": true,
+      "checked_at": "2026-11-30T20:02:59.537Z",
+      "error": null,
+      "server_name": "meowww.cc",
+      "api_origin": "https://cc.meowww.cc",
+      "protocol_version": "v1",
+      "moved_to": null,
+      "sunset": null,
+      "registration_open": false,
+      "server_version": "0.5.2",
+      "roles": {
+        "guild": true,
+        "identity": true,
+        "media": true,
+        "relay": false
+      },
+      "features": {
+        "archive": false,
+        "automod": true,
+        "dms": true,
+        "embed_proxy": true,
+        "federation": true,
+        "gif_picker": true,
+        "migration": true,
+        "native_notifications": true,
+        "push": true,
+        "rate_limit": true,
+        "reactions": true,
+        "read_state": true,
+        "recovery_email": false,
+        "relay": false,
+        "search": true,
+        "threads": true,
+        "voice": true
+      },
+      "max_file_bytes": 73400320,
+      "upload": {
+        "enabled": true,
+        "default_policy": "enabled",
+        "max_file_bytes": 73400320,
+        "quota_bytes": null,
+        "attachment_max_age_days": 0,
+        "abuse_contact": null
+      },
+      "registration_policy": {
+        "invite_code_required": true,
+        "min_password_len": 8
+      },
+      "recommendations_accepting": false,
+      "recommendations_referral_weight": 1,
+      "probe_ms": 1699,
+      "uptime_30d": null,
+      "samples": 1,
+      "first_probe_at": "2026-11-30T20:03:01.000Z",
+      "recommendation": {
+        "eligible": false,
+        "reasons": [
+          "operator_not_opted_in",
+          "registration_closed",
+          "live_recommendations_disabled"
+        ],
+        "weight": 1
+      }
+    },
     "notdiscord.fyi": {
       "domain": "notdiscord.fyi",
       "ok": true,
-      "checked_at": "2026-11-30T07:57:48.559Z",
+      "checked_at": "2026-11-30T20:02:59.542Z",
       "error": null,
       "server_name": "notdiscord.fyi",
       "api_origin": "https://notdiscord.fyi",
@@ -53,9 +119,9 @@
       },
       "recommendations_accepting": true,
       "recommendations_referral_weight": 1,
-      "probe_ms": 263,
+      "probe_ms": 314,
       "uptime_30d": 100,
-      "samples": 43,
+      "samples": 44,
       "first_probe_at": "2026-11-14T19:44:19.000Z",
       "recommendation": {
         "eligible": true,
@@ -66,7 +132,7 @@
     "yapper.cloud": {
       "domain": "yapper.cloud",
       "ok": true,
-      "checked_at": "2026-11-30T07:57:48.563Z",
+      "checked_at": "2026-11-30T20:02:59.543Z",
       "error": null,
       "server_name": "yapper.cloud",
       "api_origin": "https://yapper.cloud",
@@ -115,9 +181,9 @@
       },
       "recommendations_accepting": true,
       "recommendations_referral_weight": 1,
-      "probe_ms": 403,
+      "probe_ms": 666,
       "uptime_30d": 100,
-      "samples": 29,
+      "samples": 30,
       "first_probe_at": "2026-11-18T23:48:18.000Z",
       "recommendation": {
         "eligible": true,
