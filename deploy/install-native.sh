@@ -427,6 +427,18 @@ if ! grep -qE '^[[:space:]]*\[registration\][[:space:]]*(#.*)?$' "$CONF"; then
     no) recommendations_bool=false ;;
     *) die "TELIUM_RECOMMENDATIONS must be yes or no" ;;
   esac
+  # The sign-up ceiling comes from the storage questions, which only a fresh
+  # install asks; an older config gaining [registration] keeps no ceiling.
+  capacity_section=""
+  if [ -n "${storage_signup_max:-}" ]; then
+    capacity_section="[registration.capacity]
+# Sign-ups close by themselves at either limit, and reopen when there is room.
+# Registration codes cannot get past them. 0 turns a limit off.
+max_accounts = $storage_signup_max
+min_free_bytes = \"$storage_signup_free\"
+
+"
+  fi
   # An interrupted append must not strand a partial [registration] section.
   registration_conf="$(mktemp "$ETC/.telium-registration.XXXXXX")"
   cat "$CONF" > "$registration_conf"
@@ -439,7 +451,7 @@ first_account_is_admin = false
 open = $registration_bool
 admins = []
 
-[registration.recommendations]
+$capacity_section[registration.recommendations]
 # Automatic referrals from telium.chat's public list. Both this and the
 # registry listing must opt in; either side can pause referrals.
 accepting = $recommendations_bool
