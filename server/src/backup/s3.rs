@@ -30,8 +30,20 @@ pub enum S3Error {
     Transport { op: &'static str, key: String, source: reqwest::Error },
     #[error("S3 {op} {key}: {msg}")]
     Protocol { op: &'static str, key: String, msg: String },
+    #[error("S3 {op} {key}: no response within {secs}s")]
+    HeaderTimeout { op: &'static str, key: String, secs: u64 },
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+/// How long a request may take. Buffered calls bound the whole exchange; a
+/// streamed read is paced by whoever consumes the body (a slow downloader),
+/// so only the wait for the response headers is bounded and the body is
+/// guarded by an idle timeout in `idle_guarded` instead.
+#[derive(Clone, Copy)]
+enum Deadline {
+    Whole(Duration),
+    Headers(Duration),
 }
 
 impl S3Error {
@@ -41,6 +53,7 @@ impl S3Error {
                 source.is_timeout() || source.is_connect() || source.is_request() || source.is_body()
             }
             S3Error::Status { status, .. } => *status >= 500 || *status == 429,
+            S3Error::HeaderTimeout { .. } => true,
             _ => false,
         }
     }
@@ -147,6 +160,22 @@ impl S3Client {
         timeout: Duration,
         extra_headers: &[(&str, String)],
     ) -> Result<reqwest::Response, S3Error> {
+        self.send(op, method, key, query, body, payload_sha256, Deadline::Whole(timeout), extra_headers)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn send(
+        &self,
+        op: &'static str,
+        method: reqwest::Method,
+        key: Option<&str>,
+        query: &[(&str, String)],
+        body: Body,
+        payload_sha256: &str,
+        deadline: Deadline,
+        extra_headers: &[(&str, String)],
+    ) -> Result<reqwest::Response, S3Error> {
         let key_label = key.unwrap_or("/").to_string();
         let (host, path) = self.locate(key);
         let mut pairs: Vec<(String, String)> =
@@ -188,10 +217,12 @@ impl S3Client {
             let mut req = self
                 .http
                 .request(method.clone(), url.clone())
-                .timeout(timeout)
                 .header("x-amz-content-sha256", payload_sha256)
                 .header("x-amz-date", &amz_date)
                 .header("authorization", authorization);
+            if let Deadline::Whole(timeout) = deadline {
+                req = req.timeout(timeout);
+            }
             for (name, value) in extra_headers {
                 req = req.header(*name, value);
             }
@@ -206,7 +237,22 @@ impl S3Client {
                         .body(reqwest::Body::wrap_stream(stream))
                 }
             };
-            let result = match req.send().await {
+            let sent = match deadline {
+                Deadline::Whole(_) => req.send().await,
+                Deadline::Headers(limit) => match tokio::time::timeout(limit, req.send()).await {
+                    Ok(sent) => sent,
+                    Err(_) => {
+                        let e = S3Error::HeaderTimeout { op, key: key_label.clone(), secs: limit.as_secs() };
+                        if attempt < ATTEMPTS {
+                            tracing::warn!(target: crate::logcat::BACKUP, %e, attempt, "S3 request failed; retrying");
+                            tokio::time::sleep(Duration::from_millis(500 * (1u64 << (attempt - 1)))).await;
+                            continue;
+                        }
+                        return Err(e);
+                    }
+                },
+            };
+            let result = match sent {
                 Err(source) => Err(S3Error::Transport { op, key: key_label.clone(), source }),
                 Ok(resp) if resp.status().is_success() => Ok(resp),
                 Ok(resp) => {
@@ -354,35 +400,45 @@ impl S3Client {
             .map_err(|source| S3Error::Transport { op: "GetObject", key: key.into(), source })
     }
 
+    /// Streams an object. Not bounded end to end: the body flows only as fast
+    /// as the downloader reads it, so a total deadline would cut off large
+    /// files sent to slow clients. See [`Deadline::Headers`].
     pub async fn get_stream(&self, key: &str) -> Result<axum::body::Body, S3Error> {
         let resp = self
-            .request(
+            .send(
                 "GetObject",
                 reqwest::Method::GET,
                 Some(key),
                 &[],
                 Body::Empty,
                 EMPTY_SHA256,
-                self.timeout + Duration::from_secs(300),
+                Deadline::Headers(self.timeout),
+                &[],
             )
             .await?;
-        Ok(axum::body::Body::from_stream(resp.bytes_stream()))
+        Ok(axum::body::Body::from_stream(idle_guarded(resp, self.stream_idle())))
     }
 
     pub async fn get_stream_range(&self, key: &str, start: u64, end: u64) -> Result<axum::body::Body, S3Error> {
         let resp = self
-            .request_unsigned_extra(
+            .send(
                 "GetObject",
                 reqwest::Method::GET,
                 Some(key),
                 &[],
                 Body::Empty,
                 EMPTY_SHA256,
-                self.timeout + Duration::from_secs(300),
+                Deadline::Headers(self.timeout),
                 &[("range", format!("bytes={start}-{end}"))],
             )
             .await?;
-        Ok(axum::body::Body::from_stream(resp.bytes_stream()))
+        Ok(axum::body::Body::from_stream(idle_guarded(resp, self.stream_idle())))
+    }
+
+    /// The longest a streamed body may wait on S3 for its next chunk. Time
+    /// spent waiting on the downloader does not count.
+    fn stream_idle(&self) -> Duration {
+        self.timeout.max(Duration::from_secs(60))
     }
 
     async fn upload_multipart(&self, key: &str, path: &Path, len: u64) -> Result<(), S3Error> {
@@ -658,6 +714,32 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
+
+/// A response body that fails if S3 goes quiet for `idle` while we are waiting
+/// on it. The timer runs only while the body is polled, so a downloader that
+/// reads slowly (or pauses) never trips it.
+fn idle_guarded(
+    resp: reqwest::Response,
+    idle: Duration,
+) -> impl futures_util::Stream<Item = std::io::Result<axum::body::Bytes>> + Send + 'static {
+    use futures_util::StreamExt;
+    futures_util::stream::unfold(Some(resp.bytes_stream()), move |stream| async move {
+        let mut stream = stream?;
+        match tokio::time::timeout(idle, stream.next()).await {
+            Ok(Some(Ok(chunk))) => Some((Ok(chunk), Some(stream))),
+            Ok(Some(Err(e))) => Some((Err(std::io::Error::other(e)), None)),
+            Ok(None) => None,
+            Err(_) => Some((
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("S3 body stalled for {}s", idle.as_secs()),
+                )),
+                None,
+            )),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -717,5 +799,86 @@ mod tests {
         assert_eq!(xml_tag(blocks[0], "Size").unwrap(), "12");
         assert_eq!(xml_tag(blocks[1], "Key").unwrap(), "telium/a/b&c.tbk");
         assert_eq!(xml_tag(xml, "NextContinuationToken"), None);
+    }
+
+    /// A one-shot HTTP server: answers the first request with `head` and then
+    /// hands the socket to `body` to write (or withhold) the payload.
+    async fn one_shot<F, Fut>(body: F) -> Url
+    where
+        F: FnOnce(tokio::net::TcpStream) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send,
+    {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = sock.read(&mut buf).await.unwrap();
+                assert!(n > 0, "client hung up before sending a request");
+                req.extend_from_slice(&buf[..n]);
+            }
+            body(sock).await;
+        });
+        url
+    }
+
+    fn local_client(endpoint: Url) -> S3Client {
+        S3Client {
+            http: reqwest::Client::new(),
+            endpoint,
+            bucket: "media".into(),
+            region: "us-east-1".into(),
+            access_key: "test".into(),
+            secret_key: "test".into(),
+            path_style: true,
+            timeout: Duration::from_secs(1),
+            multipart_threshold: MULTIPART_THRESHOLD,
+            part_size: PART_SIZE,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_downloader_is_not_cut_off_by_the_request_timeout() {
+        use tokio::io::AsyncWriteExt;
+        // Far more than socket buffers hold, so the body really is paced by the reader.
+        const LEN: usize = 16 * 1024 * 1024;
+        let url = one_shot(|mut sock| async move {
+            let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {LEN}\r\n\r\n");
+            sock.write_all(head.as_bytes()).await.unwrap();
+            let _ = sock.write_all(&vec![7u8; LEN]).await;
+        })
+        .await;
+        let client = local_client(url);
+        let body = client.get_stream("obj").await.unwrap();
+        let mut stream = body.into_data_stream();
+        use futures_util::StreamExt;
+        let mut got = stream.next().await.unwrap().unwrap().len();
+        // Stall well past the 1s request timeout before reading the rest.
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        while let Some(chunk) = stream.next().await {
+            got += chunk.expect("slow reader must not trip a timeout").len();
+        }
+        assert_eq!(got, LEN);
+    }
+
+    #[tokio::test]
+    async fn a_stalled_s3_body_fails_instead_of_hanging() {
+        use tokio::io::AsyncWriteExt;
+        let url = one_shot(|mut sock| async move {
+            sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nhello").await.unwrap();
+            // Hold the connection open without sending the rest.
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        })
+        .await;
+        let resp = local_client(url.clone()).http.get(url).send().await.unwrap();
+        use futures_util::StreamExt;
+        let mut stream = std::pin::pin!(idle_guarded(resp, Duration::from_millis(200)));
+        assert_eq!(&stream.next().await.unwrap().unwrap()[..], b"hello");
+        let err = stream.next().await.unwrap().unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert!(stream.next().await.is_none(), "stream must end after the stall");
     }
 }
