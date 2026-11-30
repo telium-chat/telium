@@ -254,6 +254,7 @@ pub async fn register_finish(
     crate::registration_codes::consume(
         &mut *tx, req.registration_code.as_deref(), state.cfg.registration.open,
     ).await?;
+    crate::capacity::enforce_in(&mut *tx, &state).await?;
     let exists: Option<String> = sqlx::query_scalar(
         "SELECT subject_id FROM identity_localparts WHERE localpart = ? AND domain = ?",
     )

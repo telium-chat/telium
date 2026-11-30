@@ -29,7 +29,9 @@ async fn shutting_down(state: &AppState) -> Option<Value> {
 }
 
 pub async fn registration_open(state: &AppState) -> bool {
-    state.cfg.registration.open && shutting_down(state).await.is_none()
+    state.cfg.registration.open
+        && shutting_down(state).await.is_none()
+        && !crate::capacity::is_full(state).await
 }
 
 pub async fn login_notice(state: &AppState) -> Option<Value> {

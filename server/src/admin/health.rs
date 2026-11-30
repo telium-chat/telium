@@ -110,6 +110,7 @@ pub async fn get(State(state): State<AppState>, auth: HomeAuth) -> ApiResult<Jso
     voice(&state, now, &mut f).await;
     scanning(&state, &mut f);
     storage(&state, &mut f).await;
+    capacity(&state, &mut f).await;
     release(&state, now, &mut f).await;
 
     f.0.sort_by(|a, b| b.severity.cmp(&a.severity));
@@ -634,6 +635,50 @@ fn scanning(state: &AppState, f: &mut Findings) {
             "Point `[moderation] upload_hash_lists` at a list. Known-bad hashes are the one \
              screening measure that costs nothing per upload.",
         );
+    }
+}
+
+async fn capacity(state: &AppState, f: &mut Findings) {
+    use crate::capacity::Full;
+    if !state.cfg.roles.identity {
+        return;
+    }
+    match crate::capacity::current(state).await {
+        Some(Full::Accounts { count, max }) => f.say(
+            "registration.full",
+            Severity::Warning,
+            "signups are closed: the account limit is reached",
+            format!("{count} accounts against `[registration.capacity] max_accounts = {max}`. \
+                     New signups and registration codes are refused, and this server is not \
+                     offered to new people by the recommendation feed."),
+            "Leave it closed, or raise `max_accounts` if the machine and budget can take more.",
+        ),
+        Some(Full::Disk { free, min }) => f.say(
+            "registration.full",
+            Severity::Warning,
+            "signups are closed: disk space is below the floor",
+            format!("{} free against `[registration.capacity] min_free_bytes` of {}.",
+                    gib(free as i64), gib(min as i64)),
+            "Free space (shorter attachment expiry, smaller quotas) or add disk.",
+        ),
+        None => {
+            let max = state.cfg.registration.capacity.max_accounts;
+            if max <= 0 {
+                return;
+            }
+            let Ok(mut conn) = state.pool.acquire().await else { return };
+            let Ok(count) = crate::capacity::account_count(&mut conn).await else { return };
+            if count * 100 >= max * crate::capacity::WARN_PERCENT {
+                f.say(
+                    "registration.nearly_full",
+                    Severity::Notice,
+                    "signups will close soon",
+                    format!("{count} of {max} account places are taken. At {max}, signups close \
+                             by themselves."),
+                    "Nothing is needed unless you want room for more people.",
+                );
+            }
+        }
     }
 }
 

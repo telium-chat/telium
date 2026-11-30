@@ -97,6 +97,7 @@ pub async fn register(
     crate::registration_codes::consume(
         &mut *tx, req.registration_code.as_deref(), state.cfg.registration.open,
     ).await?;
+    crate::capacity::enforce_in(&mut *tx, &state).await?;
     let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts")
         .fetch_one(&mut *tx)
         .await?;

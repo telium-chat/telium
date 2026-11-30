@@ -347,6 +347,20 @@ referral_weight = 1
 # screen, so nobody is locked to this domain; only the default moves.
 suggest_alternatives = false
 
+# A ceiling that keeps this server inside its disk and its operator's budget.
+# When either limit is reached, signups close by themselves: open registration
+# and registration codes are both refused, capabilities report
+# `registration_full = true`, and `accepting` above reads false so the
+# recommendation feed stops sending people here. Nothing is stored about being
+# full: raise a limit (or delete accounts / free disk) and signups reopen.
+# 0 turns a limit off. The Control plane warns at 90% of `max_accounts`.
+[registration.capacity]
+max_accounts = 0
+# Close signups when the filesystem holding `media_dir` has less free than
+# this, e.g. "50GB". Separate from `media_policy.min_free_bytes`, which stops
+# uploads; set this one higher so signups stop before uploads do.
+min_free_bytes = 0
+
 # A scheduled backup that runs without being thought about, and a restore that
 # is one command. Each run writes one encrypted `telium-<stamp>.tbk` to `dir`
 # (a consistent database snapshot plus the cold and media stores), then copies
