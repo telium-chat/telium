@@ -438,6 +438,10 @@ assert_contains /etc/telium/telium.toml 'default_expiry_secs = 0'
 assert_contains /etc/telium/telium.toml 'max_expiry_secs = 0'
 assert_contains /etc/telium/telium.toml 'media_mode = "profile_assets"'
 assert_contains "$work/open.log" 'backups do NOT include uploaded files'
+# Open servers get a sign-up ceiling that closes before uploads stop.
+assert_contains /etc/telium/telium.toml '[registration.capacity]'
+grep -Eq '^max_accounts = [1-9][0-9]*$' /etc/telium/telium.toml || fail "open install has no account ceiling"
+assert_contains "$work/open.log" 'Sign-ups: stop below'
 assert_absent "$work/open.log" "More registration codes"
 assert_absent "$work/open.log" "If your setup code was lost"
 assert_live_matches_binary
@@ -471,7 +475,7 @@ export MOCK_STAGE=1 TELIUM_REGISTRATION=open
 export TELIUM_MEDIA_POLICY=quota TELIUM_MEDIA_QUOTA=256MiB TELIUM_MEDIA_FILE_MAX=100MiB
 export TELIUM_MEDIA_TOTAL=1GiB TELIUM_MEDIA_FREE_RESERVE=1GiB TELIUM_MEDIA_RETENTION_DAYS=7
 export TELIUM_BACKUP_MEDIA=yes TELIUM_BACKUP_INTERVAL=12h TELIUM_BACKUP_KEEP=3
-export TELIUM_BACKUP_FREE_RESERVE=1GiB
+export TELIUM_BACKUP_FREE_RESERVE=1GiB TELIUM_SIGNUP_FREE_RESERVE=2GiB TELIUM_SIGNUP_MAX_ACCOUNTS=1234
 bash deploy/install-native.sh custom.test > "$work/custom.log" 2>&1
 assert_contains /etc/telium/telium.toml 'quota_bytes = "256MiB"'
 assert_contains /etc/telium/telium.toml 'max_file_bytes = "100MiB"'
@@ -480,6 +484,9 @@ assert_contains /etc/telium/telium.toml 'attachment_max_age_days = 7'
 assert_contains /etc/telium/telium.toml 'media_mode = "all"'
 assert_contains /etc/telium/telium.toml 'interval_secs = "12h"'
 assert_contains /etc/telium/telium.toml 'keep = 3'
+assert_contains /etc/telium/telium.toml 'max_accounts = 1234'
+assert_contains /etc/telium/telium.toml 'min_free_bytes = "2GiB"'
+unset TELIUM_SIGNUP_FREE_RESERVE TELIUM_SIGNUP_MAX_ACCOUNTS
 unset TELIUM_MEDIA_POLICY TELIUM_MEDIA_QUOTA TELIUM_MEDIA_FILE_MAX TELIUM_MEDIA_TOTAL
 unset TELIUM_MEDIA_FREE_RESERVE TELIUM_MEDIA_RETENTION_DAYS TELIUM_BACKUP_MEDIA
 unset TELIUM_BACKUP_INTERVAL TELIUM_BACKUP_KEEP TELIUM_BACKUP_FREE_RESERVE

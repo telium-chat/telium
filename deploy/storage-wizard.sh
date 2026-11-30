@@ -44,6 +44,7 @@ storage_wizard() {
   local data_dir="$1" backup_dir="$2" registration="$3"
   local data_gib backup_gib media_gib reserve_gib backup_reserve_gib
   local expiry_default backup_media_default size_re size_hint
+  local signup_floor_default signup_max_default worst_case
   data_gib="$(storage_free_gib "$data_dir")" || return 1
   backup_gib="$(storage_free_gib "$backup_dir")" || return 1
 
@@ -95,6 +96,37 @@ storage_wizard() {
 '  Uploads are refused whenever free disk space drops below this. It keeps the
   disk from filling up completely, which would also stop the database.')" || return 1
 
+  # Signups close before uploads do: the sign-up floor sits above the upload
+  # floor, so a full server stops taking newcomers while its members still
+  # have room. Overbooking the account count is then safe, like a gym.
+  signup_floor_default="$((data_gib / 5))GiB"
+  ((data_gib / 5 >= 1)) || signup_floor_default=0
+  storage_signup_free="$(storage_ask TELIUM_SIGNUP_FREE_RESERVE 'Stop new sign-ups when free disk space drops below (0 = off)' "$signup_floor_default" \
+    "$size_re" "$size_hint" \
+'  When free space falls below this, the server stops accepting new accounts
+  by itself and telium.chat stops sending people here. Existing members keep
+  uploading until the smaller floor above. Make this the bigger of the two.')" || return 1
+
+  # Worst case: every account fills its whole allowance. Most people use far
+  # less, so suggest four times that; the sign-up floor catches heavier use.
+  signup_max_default=0
+  if [[ "$registration" == open && "$storage_policy" == quota && "$storage_media_total" != 0 ]]; then
+    worst_case="$(( $(storage_size_mib "$storage_media_total") / $(storage_size_mib "$storage_user_quota") ))"
+    signup_max_default="$(( worst_case * 4 / 50 * 50 ))"
+    ((signup_max_default >= 50)) || signup_max_default=50
+  fi
+  storage_signup_max="$(storage_ask TELIUM_SIGNUP_MAX_ACCOUNTS 'Most accounts this server may have (0 = no limit)' "$signup_max_default" \
+    '^(0|[1-9][0-9]{0,8})$' 'a number of accounts, or 0' \
+"$(if [[ "$signup_max_default" != 0 ]]; then
+     printf '  If everyone filled their whole allowance, about %s people would fit.\n' "$worst_case"
+     printf '  Most people use far less, so the suggestion is four times that; the\n'
+     printf '  disk floor above stops sign-ups anyway if they use more than expected.\n'
+     printf '  This also caps how many people you look after. Raise it any time.'
+   else
+     printf '  A ceiling on accounts, whatever the disk says. Registration codes cannot\n'
+     printf '  get past it. 0 leaves only the disk floor above to stop sign-ups.'
+   fi)")" || return 1
+
   storage_retention_days="$(storage_ask TELIUM_MEDIA_RETENTION_DAYS 'Delete uploaded files after how many days (0 = never)' "$expiry_default" \
     '^(0|[1-9][0-9]{0,3})$' 'a number of days, or 0' \
 '  Old uploads can be deleted automatically. This happens even if the message
@@ -120,6 +152,10 @@ storage_wizard() {
   fi
   if (( $(storage_size_mib "$storage_media_free") >= data_gib * 1024 )); then
     storage_error "the free space to keep ($storage_media_free) is more than the disk has free (${data_gib}GiB), so every upload would be refused"
+    return 1
+  fi
+  if (( $(storage_size_mib "$storage_signup_free") >= data_gib * 1024 )); then
+    storage_error "the sign-up floor ($storage_signup_free) is more than the disk has free (${data_gib}GiB), so nobody could ever sign up"
     return 1
   fi
   if (( $(storage_size_mib "$storage_backup_free") >= backup_gib * 1024 )); then
@@ -151,9 +187,21 @@ storage_wizard() {
     printf '  has free, leaving no room for the database and backups.\n' >&2
   fi
 
+  if [[ "$storage_signup_free" != 0 && "$storage_media_free" != 0 ]] &&
+      (( $(storage_size_mib "$storage_signup_free") <= $(storage_size_mib "$storage_media_free") )); then
+    printf '  Note: sign-ups only stop at %s free, which is no more than the %s where\n' "$storage_signup_free" "$storage_media_free" >&2
+    printf '  uploads stop, so new people could join a server that already refuses uploads.\n' >&2
+  fi
+  if [[ "$registration" == open && "$storage_signup_free" == 0 && "$storage_signup_max" == 0 ]]; then
+    printf '  Note: nothing will stop sign-ups by itself. Anyone can keep joining until\n' >&2
+    printf '  you close registration by hand.\n' >&2
+  fi
+
   printf '\n  Your choices:\n' >&2
   printf '    Uploads: %s; %s per person; %s per file; %s in total; keep %s free.\n' \
     "$storage_policy" "$storage_user_quota" "$storage_file_max" "$storage_media_total" "$storage_media_free" >&2
+  printf '    Sign-ups: stop below %s free; %s.\n' "$storage_signup_free" \
+    "$([[ "$storage_signup_max" == 0 ]] && echo "no account limit" || echo "at most $storage_signup_max accounts")" >&2
   if [[ "$storage_retention_days" == 0 ]]; then
     printf '    Uploaded files are kept until they are deleted.\n' >&2
   else
