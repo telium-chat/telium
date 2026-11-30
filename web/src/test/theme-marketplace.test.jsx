@@ -7,6 +7,7 @@ import { applyMarketThemeFromPrefs } from '../lib/themes.js';
 import { ThemeMarketplaceSection } from '../views/user-settings/ThemeMarketplaceSection.jsx';
 import { AppearancePane } from '../views/user-settings/AppearancePane.jsx';
 import { PRESETS } from '../lib/scheme.js';
+import { EN } from '../lib/i18n/index.js';
 
 const CATALOG = {
   generatedAt: '2026-11-20T00:00:00Z',
@@ -347,6 +348,38 @@ describe('the theme workshop', () => {
     expect(await screen.findByText(/missing its name, author, or description/)).toBeTruthy();
     expect(styleTag()).toBeNull();
     expect(localStorage.getItem('telium.themes.v1')).toBeNull();
+  });
+
+  it('an empty Favorites filter says how to add one', async () => {
+    seeded(CATALOG);
+    vi.stubGlobal('fetch', json(CATALOG));
+    const { user } = await boot({ base: PRESETS, baseActiveId: 'graphite' });
+    await user.click(screen.getByRole('button', { name: 'Favorites' }));
+    expect(screen.getByText(EN['settings.market.favoritesEmpty'])).toBeTruthy();
+  });
+
+  it('build-your-own colours survive the split: switch on, sliders appear, scheme becomes custom', async () => {
+    vi.stubGlobal('fetch', json(CATALOG));
+    const store = signedInStore({ prefs: { scheme: 'graphite', theme: 'dark' } });
+    const { user } = mount(<AppearancePane />, store);
+    const toggle = await screen.findByRole('switch', { name: EN['settings.theme.custom.label'] });
+    expect(screen.queryByRole('slider', { name: EN['settings.scheme.accentHue.label'] })).toBeNull();
+    await user.click(toggle);
+    expect(typeof store.prefs.scheme).toBe('object');
+    expect(screen.getByRole('slider', { name: EN['settings.scheme.accentHue.label'] })).toBeTruthy();
+    // No included card claims to be in use while the custom scheme is.
+    expect(screen.queryByText('In use')).toBeNull();
+  });
+
+  it('build-your-own is locked while a community theme owns the palette', async () => {
+    vi.stubGlobal('fetch', json(CATALOG));
+    localStorage.setItem('telium.themes.v1', JSON.stringify({
+      installed: { 'midnight-glass': { meta: { name: 'Midnight Glass', author: 'nova', description: 'x' }, css: THEME_CSS } },
+      active: null,
+    }));
+    mount(<AppearancePane />, signedInStore({ prefs: { scheme: 'graphite', theme: 'dark', marketTheme: 'midnight-glass' } }));
+    const toggle = await screen.findByRole('switch', { name: EN['settings.theme.custom.label'] });
+    expect(toggle.disabled).toBe(true);
   });
 
   it('the whole pane is reachable as the Themes settings page', async () => {

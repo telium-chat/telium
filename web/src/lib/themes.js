@@ -168,12 +168,18 @@ export async function fetchThemes({
     .catch(() => null);
   let timeoutId;
   const timeout = new Promise((resolve) => {
-    timeoutId = setTimeout(() => resolve(null), timeoutMs);
+    timeoutId = setTimeout(() => {
+      // Abort too: the deadline must also cover a body that stalls after the
+      // headers arrive, or `refreshThemes` stays in flight for the session.
+      controller.abort();
+      resolve(null);
+    }, timeoutMs);
   });
   try {
     const response = await Promise.race([attempt, timeout]);
     if (!response || !response.ok) return { error: FETCH_ERRORS.unreachable };
-    const bytes = await response.arrayBuffer();
+    const bytes = await response.arrayBuffer().catch(() => null);
+    if (!bytes) return { error: FETCH_ERRORS.unreachable };
     if (bytes.byteLength > maxBytes) return { error: FETCH_ERRORS.tooLarge };
     return { text: new TextDecoder().decode(bytes) };
   } finally {
@@ -542,11 +548,27 @@ export function checkThemeUrls(css, assets = {}, { prefixes = allowedThemePrefix
 /// The CSS exactly as it will be injected, or null with the reason when the
 /// policy refuses it. One place, so the pane's banner and the injector can
 /// never disagree about whether a theme is on.
+///
+/// Memoized: the app asks on every prefs tick and the settings pane on every
+/// render, and tokenizing a 512 kB theme each time is real work. The key is
+/// the full input, so an edit or a different policy is never served stale.
+const prepared = new Map();
+const PREPARED_CACHE = 8;
+
 export function preparedThemeCss(theme, opts) {
   if (!theme || typeof theme.css !== 'string') return { css: null, policy: null };
-  const rewritten = rewriteAssetUrls(theme.css, theme.assets || {});
-  const policy = checkThemeUrls(rewritten, theme.assets || {}, opts);
-  return { css: policy.ok ? rewritten : null, policy };
+  const assets = theme.assets || {};
+  const prefixes = opts?.prefixes ?? allowedThemePrefixes();
+  const base = opts?.base ?? documentBase();
+  const key = JSON.stringify([theme.css, assets, prefixes, base]);
+  const hit = prepared.get(key);
+  if (hit) return hit;
+  const rewritten = rewriteAssetUrls(theme.css, assets);
+  const policy = checkThemeUrls(rewritten, assets, { prefixes, base });
+  const result = { css: policy.ok ? rewritten : null, policy };
+  if (prepared.size >= PREPARED_CACHE) prepared.delete(prepared.keys().next().value);
+  prepared.set(key, result);
+  return result;
 }
 
 /// The installed theme for an id, only when it is actually wearable: on this
@@ -582,22 +604,25 @@ export function boostThemeCss(css) {
 export function applyMarketTheme(css, assets = {}) {
   if (typeof document === 'undefined') return null;
   let el = document.getElementById(STYLE_ID);
-  const prepared = typeof css === 'string' && css.trim()
+  const ready = typeof css === 'string' && css.trim()
     ? preparedThemeCss({ css, assets })
     : { css: null, policy: null };
-  if (!prepared.css) {
+  if (!ready.css) {
     el?.remove();
-    return prepared.policy;
+    return ready.policy;
   }
   if (!el) {
     el = document.createElement('style');
     el.id = STYLE_ID;
     document.head.append(el);
   }
-  el.textContent = boostThemeCss(prepared.css);
+  // Rewriting identical CSS still restyles the whole page; prefs ticks for
+  // unrelated settings must not.
+  const boosted = boostThemeCss(ready.css);
+  if (el.textContent !== boosted) el.textContent = boosted;
   const mode = parseThemeMeta(css)?.mode;
   if (mode === 'light' || mode === 'dark') document.documentElement.dataset.theme = mode;
-  return prepared.policy;
+  return ready.policy;
 }
 
 /// Reads the synced choice and applies whatever is on this device for it:

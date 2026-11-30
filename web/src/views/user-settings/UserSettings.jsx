@@ -189,7 +189,8 @@ export function UserSettings({ close, initial }) {
   const serverVersion = useServerVersion();
   const t = useT();
   // The calls pane merged into the messages pane; older builds stored 'voice' or 'calls'.
-  const MERGED_PANES = { voice: 'signals', calls: 'signals' };
+  // Appearance became Themes when the marketplace landed.
+  const MERGED_PANES = { voice: 'signals', calls: 'signals', appearance: 'themes' };
   const storedPane = storage.get('telium.settings.user.pane', null);
   if (storedPane && MERGED_PANES[storedPane]) {
     storage.set('telium.settings.user.pane', MERGED_PANES[storedPane]);

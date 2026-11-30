@@ -7,7 +7,7 @@ import { useT } from '../../lib/i18n/react.jsx';
 import { cn } from '../../lib/cn.js';
 import {
   THEME_ERRORS, THEMES_SUBMIT_URL, cachedCatalog, copyThemeForEditing, downloadTheme, favoriteIds,
-  formatDownloads, installedTheme, installedThemeIds, isLocalThemeId, localInstallCount,
+  formatDownloads, installedTheme, installedThemeIds, isLocalThemeId, localInstallCount, localThemes,
   noteLocalInstall, refreshThemes, refreshThemesIfStale, removeTheme, searchThemes, toggleFavorite,
   trendingThemes, TRENDING, usableTheme,
 } from '../../lib/themes.js';
@@ -302,12 +302,22 @@ export function ThemeMarketplaceSection({ base = [], baseActiveId = null, baseLo
     return list;
   }, [base, query, filter, t]);
 
+  // Your themes render under All too, so a search that only matches one of
+  // them is not "nothing found".
+  const localMatches = filter === 'all'
+    ? localThemes().filter((theme) => {
+      const needle = query.trim().toLowerCase();
+      return !needle || theme.meta.name.toLowerCase().includes(needle)
+        || theme.meta.author.toLowerCase().includes(needle);
+    }).length
+    : 0;
+  // An empty favorites filter counts as nothing as well; the message below
+  // then explains how to add one rather than claiming no theme matched.
   const nothing = !error
     && (catalog || filter !== 'all')
     && community.week.length === 0
     && community.rest.length === 0
-    && (filter === 'all' ? baseList.length === 0 : true)
-    && (filter !== 'favorites' || favorites.length > 0);
+    && (filter === 'all' ? baseList.length === 0 && localMatches === 0 : true);
 
   const apply = (id) => {
     store.prefs.marketTheme = id;

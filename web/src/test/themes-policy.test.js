@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  THEME_ERRORS, applyMarketTheme, applyMarketThemeFromPrefs, checkThemeUrls, copyThemeForEditing,
+  THEME_ERRORS, applyMarketTheme, fetchThemes, preparedThemeCss, applyMarketThemeFromPrefs, checkThemeUrls, copyThemeForEditing,
   downloadTheme, exportThemeCss, installTheme, installedTheme, isLocalThemeId, localThemes,
   parseThemeMeta, rewriteAssetUrls, saveLocalTheme, scanThemeCss, usableTheme,
 } from '../lib/themes.js';
@@ -267,5 +267,51 @@ describe('local themes', () => {
     expect(installedTheme(theme.id, storageImpl).strings).toEqual({ 'settings.market.community': 'Glass editions' });
     expect(exportThemeCss(theme.id, storageImpl)).toContain(`url(${CDN}bg.svg)`);
     expect(installedTheme('midnight-glass', storageImpl)).toBeTruthy();
+  });
+});
+
+describe('review fixes', () => {
+  it('a catalog whose body stalls after the headers gives up at the deadline', async () => {
+    let aborted = false;
+    const fetchImpl = async (url, { signal }) => {
+      signal.addEventListener('abort', () => { aborted = true; });
+      return {
+        ok: true,
+        arrayBuffer: () => new Promise((resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+      };
+    };
+    const outcome = await fetchThemes({ url: 'https://example.test/catalog.json', fetchImpl, timeoutMs: 30 });
+    expect(outcome).toEqual({ error: 'unreachable' });
+    expect(aborted).toBe(true);
+  });
+
+  it('re-applying the same theme does not rewrite the style element', () => {
+    const css = '/**\n * @name A\n * @author b\n * @description c\n */\n:root { --accent: red; }\n';
+    applyMarketTheme(css);
+    const el = document.getElementById('telium-market-theme');
+    let writes = 0;
+    const proto = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+    Object.defineProperty(el, 'textContent', {
+      configurable: true,
+      get() { return proto.get.call(this); },
+      set(v) { writes += 1; proto.set.call(this, v); },
+    });
+    applyMarketTheme(css);
+    applyMarketTheme(css);
+    expect(writes).toBe(0);
+    applyMarketTheme(css.replace('red', 'blue'));
+    expect(writes).toBe(1);
+    el.remove();
+  });
+
+  it('policy verdicts are memoized per input and still honour new input', () => {
+    const theme = { css: ':root { background: url(https://evil.example/x.png); }', assets: {} };
+    const opts = { prefixes: ['https://ok.example/'], base: 'https://app.example/' };
+    const first = preparedThemeCss(theme, opts);
+    expect(preparedThemeCss({ ...theme }, opts)).toBe(first);
+    expect(first.css).toBeNull();
+    expect(preparedThemeCss(theme, { ...opts, prefixes: ['https://evil.example/'] }).css).not.toBeNull();
   });
 });
