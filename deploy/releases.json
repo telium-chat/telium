@@ -1,7 +1,29 @@
 {
   "channel": "releases",
-  "generated_at": 1795665577222,
+  "generated_at": 1796071737161,
   "releases": [
+    {
+      "version": "0.5.5",
+      "commit": "3e86debd71f86c00900071d99b76f55dca262d5c",
+      "released_at": 1796070671000,
+      "security": false,
+      "summary": "Release desktop 0.4.6",
+      "image": "sha256:22dadf4cf243eeb33d623e5f17d78627bb8de44742ae0674388b3aaf8a9b8583",
+      "protocol": 1,
+      "min_protocol": 1,
+      "artifacts": {
+        "server-linux-x86_64": {
+          "url": "https://github.com/telium-chat/telium/releases/download/server-v0.5.5/telium-server-linux-x86_64.tar.gz",
+          "sha256": "912ba62e3429f2afbd31eebc9c36df180c90d1d2503a59f766b6ffbefc6ca7be",
+          "size": 13129657
+        },
+        "server-linux-aarch64": {
+          "url": "https://github.com/telium-chat/telium/releases/download/server-v0.5.5/telium-server-linux-aarch64.tar.gz",
+          "sha256": "a2729ee0e67bdbd2db69c3d97d662586a53ead73494cd5e7cb5293d2400a981c",
+          "size": 12504761
+        }
+      }
+    },
     {
       "version": "0.5.4",
       "commit": "24b18d0b9e993c954baa5737ba584d17a666d75d",
