@@ -1,10 +1,10 @@
 {
-  "generated_at": "2026-12-07T07:51:03.696Z",
+  "generated_at": "2026-12-08T01:50:40.015Z",
   "servers": {
     "meowww.cc": {
       "domain": "meowww.cc",
       "ok": true,
-      "checked_at": "2026-12-07T07:51:02.828Z",
+      "checked_at": "2026-12-08T01:50:39.006Z",
       "error": null,
       "server_name": "meowww.cc",
       "api_origin": "https://cc.meowww.cc",
@@ -53,9 +53,9 @@
       },
       "recommendations_accepting": false,
       "recommendations_referral_weight": 1,
-      "probe_ms": 868,
+      "probe_ms": 1009,
       "uptime_30d": null,
-      "samples": 11,
+      "samples": 12,
       "first_probe_at": "2026-11-30T20:03:01.000Z",
       "recommendation": {
         "eligible": false,
@@ -70,7 +70,7 @@
     "notdiscord.fyi": {
       "domain": "notdiscord.fyi",
       "ok": true,
-      "checked_at": "2026-12-07T07:51:02.832Z",
+      "checked_at": "2026-12-08T01:50:39.010Z",
       "error": null,
       "server_name": "notdiscord.fyi",
       "api_origin": "https://notdiscord.fyi",
@@ -119,9 +119,9 @@
       },
       "recommendations_accepting": true,
       "recommendations_referral_weight": 1,
-      "probe_ms": 357,
+      "probe_ms": 309,
       "uptime_30d": 100,
-      "samples": 54,
+      "samples": 55,
       "first_probe_at": "2026-11-14T19:44:19.000Z",
       "recommendation": {
         "eligible": true,
@@ -132,7 +132,7 @@
     "yapper.cloud": {
       "domain": "yapper.cloud",
       "ok": true,
-      "checked_at": "2026-12-07T07:51:02.834Z",
+      "checked_at": "2026-12-08T01:50:39.011Z",
       "error": null,
       "server_name": "yapper.cloud",
       "api_origin": "https://yapper.cloud",
@@ -181,9 +181,9 @@
       },
       "recommendations_accepting": true,
       "recommendations_referral_weight": 1,
-      "probe_ms": 450,
+      "probe_ms": 389,
       "uptime_30d": 100,
-      "samples": 40,
+      "samples": 41,
       "first_probe_at": "2026-11-18T23:48:18.000Z",
       "recommendation": {
         "eligible": true,
