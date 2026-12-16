@@ -1,10 +1,10 @@
 {
-  "generated_at": "2026-12-15T09:58:54.851Z",
+  "generated_at": "2026-12-16T05:52:27.855Z",
   "servers": {
     "meowww.cc": {
       "domain": "meowww.cc",
       "ok": true,
-      "checked_at": "2026-12-15T09:58:54.118Z",
+      "checked_at": "2026-12-16T05:52:26.775Z",
       "error": null,
       "server_name": "meowww.cc",
       "api_origin": "https://cc.meowww.cc",
@@ -53,9 +53,9 @@
       },
       "recommendations_accepting": false,
       "recommendations_referral_weight": 1,
-      "probe_ms": 733,
+      "probe_ms": 1080,
       "uptime_30d": null,
-      "samples": 22,
+      "samples": 23,
       "first_probe_at": "2026-11-30T20:03:01.000Z",
       "recommendation": {
         "eligible": false,
@@ -70,7 +70,7 @@
     "notdiscord.fyi": {
       "domain": "notdiscord.fyi",
       "ok": true,
-      "checked_at": "2026-12-15T09:58:54.122Z",
+      "checked_at": "2026-12-16T05:52:26.779Z",
       "error": null,
       "server_name": "notdiscord.fyi",
       "api_origin": "https://notdiscord.fyi",
@@ -119,10 +119,10 @@
       },
       "recommendations_accepting": true,
       "recommendations_referral_weight": 1,
-      "probe_ms": 558,
+      "probe_ms": 245,
       "uptime_30d": 100,
-      "samples": 63,
-      "first_probe_at": "2026-11-15T10:43:37.000Z",
+      "samples": 60,
+      "first_probe_at": "2026-11-16T11:01:43.000Z",
       "recommendation": {
         "eligible": true,
         "reasons": [],
@@ -132,7 +132,7 @@
     "yapper.cloud": {
       "domain": "yapper.cloud",
       "ok": true,
-      "checked_at": "2026-12-15T09:58:54.124Z",
+      "checked_at": "2026-12-16T05:52:26.780Z",
       "error": null,
       "server_name": "yapper.cloud",
       "api_origin": "https://yapper.cloud",
@@ -181,9 +181,9 @@
       },
       "recommendations_accepting": true,
       "recommendations_referral_weight": 1,
-      "probe_ms": 409,
+      "probe_ms": 676,
       "uptime_30d": 100,
-      "samples": 51,
+      "samples": 52,
       "first_probe_at": "2026-11-18T23:48:18.000Z",
       "recommendation": {
         "eligible": true,
