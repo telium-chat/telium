@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-19T21:10:06.935Z",
+  "generated_at": "2026-12-20T04:46:15.755Z",
   "sfus": {
     "https://sfu.notdiscord.fyi": {
       "url": "https://sfu.notdiscord.fyi",
       "ok": true,
-      "checked_at": "2026-12-19T21:10:06.545Z",
+      "checked_at": "2026-12-20T04:46:15.437Z",
       "error": null,
       "accepting": true,
       "rooms": 0,
       "participants": 0,
       "service": "telium-sfu",
-      "probe_ms": 320,
+      "probe_ms": 182,
       "uptime_30d": 100,
       "samples": 57,
-      "first_probe_at": "2026-11-20T00:33:58.000Z",
+      "first_probe_at": "2026-11-20T15:19:43.000Z",
       "eligibility": {
         "eligible": true,
         "reasons": [],
@@ -23,16 +23,16 @@
     "https://sfu.yapper.cloud": {
       "url": "https://sfu.yapper.cloud",
       "ok": true,
-      "checked_at": "2026-12-19T21:10:06.550Z",
+      "checked_at": "2026-12-20T04:46:15.441Z",
       "error": null,
       "accepting": true,
       "rooms": 0,
       "participants": 0,
       "service": "telium-sfu",
-      "probe_ms": 385,
+      "probe_ms": 314,
       "uptime_30d": 100,
       "samples": 57,
-      "first_probe_at": "2026-11-20T00:33:58.000Z",
+      "first_probe_at": "2026-11-20T15:19:43.000Z",
       "eligibility": {
         "eligible": true,
         "reasons": [],
