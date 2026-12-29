@@ -1,10 +1,10 @@
 {
-  "generated_at": "2026-12-29T14:53:31.314Z",
+  "generated_at": "2026-12-29T23:26:34.245Z",
   "servers": {
     "meowww.cc": {
       "domain": "meowww.cc",
       "ok": true,
-      "checked_at": "2026-12-29T14:53:29.896Z",
+      "checked_at": "2026-12-29T23:26:32.671Z",
       "error": null,
       "server_name": "meowww.cc",
       "api_origin": "https://cc.meowww.cc",
@@ -53,9 +53,9 @@
       },
       "recommendations_accepting": false,
       "recommendations_referral_weight": 1,
-      "probe_ms": 1418,
+      "probe_ms": 1573,
       "uptime_30d": 100,
-      "samples": 63,
+      "samples": 64,
       "first_probe_at": "2026-11-30T20:03:01.000Z",
       "recommendation": {
         "eligible": false,
@@ -70,7 +70,7 @@
     "notdiscord.fyi": {
       "domain": "notdiscord.fyi",
       "ok": true,
-      "checked_at": "2026-12-29T14:53:29.900Z",
+      "checked_at": "2026-12-29T23:26:32.675Z",
       "error": null,
       "server_name": "notdiscord.fyi",
       "api_origin": "https://notdiscord.fyi",
@@ -119,10 +119,10 @@
       },
       "recommendations_accepting": true,
       "recommendations_referral_weight": 1,
-      "probe_ms": 506,
+      "probe_ms": 188,
       "uptime_30d": 100,
       "samples": 65,
-      "first_probe_at": "2026-11-29T20:25:01.000Z",
+      "first_probe_at": "2026-11-30T07:57:49.000Z",
       "recommendation": {
         "eligible": true,
         "reasons": [],
@@ -132,7 +132,7 @@
     "yapper.cloud": {
       "domain": "yapper.cloud",
       "ok": true,
-      "checked_at": "2026-12-29T14:53:29.901Z",
+      "checked_at": "2026-12-29T23:26:32.676Z",
       "error": null,
       "server_name": "yapper.cloud",
       "api_origin": "https://yapper.cloud",
@@ -181,10 +181,10 @@
       },
       "recommendations_accepting": true,
       "recommendations_referral_weight": 1,
-      "probe_ms": 681,
+      "probe_ms": 789,
       "uptime_30d": 100,
       "samples": 65,
-      "first_probe_at": "2026-11-29T20:25:01.000Z",
+      "first_probe_at": "2026-11-30T07:57:49.000Z",
       "recommendation": {
         "eligible": true,
         "reasons": [],
