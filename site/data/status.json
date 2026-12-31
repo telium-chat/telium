@@ -1,10 +1,10 @@
 {
-  "generated_at": "2026-12-30T23:30:00.740Z",
+  "generated_at": "2026-12-31T06:01:50.695Z",
   "servers": {
     "meowww.cc": {
       "domain": "meowww.cc",
       "ok": true,
-      "checked_at": "2026-12-30T23:29:59.811Z",
+      "checked_at": "2026-12-31T06:01:49.120Z",
       "error": null,
       "server_name": "meowww.cc",
       "api_origin": "https://cc.meowww.cc",
@@ -53,10 +53,10 @@
       },
       "recommendations_accepting": false,
       "recommendations_referral_weight": 1,
-      "probe_ms": 929,
+      "probe_ms": 1575,
       "uptime_30d": 100,
       "samples": 66,
-      "first_probe_at": "2026-12-01T01:49:08.000Z",
+      "first_probe_at": "2026-12-02T02:04:16.000Z",
       "recommendation": {
         "eligible": false,
         "reasons": [
@@ -70,7 +70,7 @@
     "notdiscord.fyi": {
       "domain": "notdiscord.fyi",
       "ok": true,
-      "checked_at": "2026-12-30T23:29:59.815Z",
+      "checked_at": "2026-12-31T06:01:49.124Z",
       "error": null,
       "server_name": "notdiscord.fyi",
       "api_origin": "https://notdiscord.fyi",
@@ -119,10 +119,10 @@
       },
       "recommendations_accepting": true,
       "recommendations_referral_weight": 1,
-      "probe_ms": 281,
+      "probe_ms": 489,
       "uptime_30d": 100,
       "samples": 66,
-      "first_probe_at": "2026-12-01T01:49:08.000Z",
+      "first_probe_at": "2026-12-02T02:04:16.000Z",
       "recommendation": {
         "eligible": true,
         "reasons": [],
@@ -132,7 +132,7 @@
     "yapper.cloud": {
       "domain": "yapper.cloud",
       "ok": true,
-      "checked_at": "2026-12-30T23:29:59.816Z",
+      "checked_at": "2026-12-31T06:01:49.125Z",
       "error": null,
       "server_name": "yapper.cloud",
       "api_origin": "https://yapper.cloud",
@@ -181,10 +181,10 @@
       },
       "recommendations_accepting": true,
       "recommendations_referral_weight": 1,
-      "probe_ms": 435,
+      "probe_ms": 660,
       "uptime_30d": 100,
       "samples": 66,
-      "first_probe_at": "2026-12-01T01:49:08.000Z",
+      "first_probe_at": "2026-12-02T02:04:16.000Z",
       "recommendation": {
         "eligible": true,
         "reasons": [],
